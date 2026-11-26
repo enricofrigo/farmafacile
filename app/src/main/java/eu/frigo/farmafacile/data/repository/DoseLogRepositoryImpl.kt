@@ -2,10 +2,11 @@ package eu.frigo.farmafacile.data.repository
 
 import eu.frigo.farmafacile.data.local.user.DoseLogDao
 import eu.frigo.farmafacile.data.local.user.DoseLogEntity
+import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.model.DoseLog
 import eu.frigo.farmafacile.domain.model.DoseStatus
 import eu.frigo.farmafacile.domain.repository.DoseLogRepository
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -16,7 +17,8 @@ import javax.inject.Singleton
 
 @Singleton
 class DoseLogRepositoryImpl @Inject constructor(
-    private val doseLogDao: DoseLogDao
+    private val doseLogDao: DoseLogDao,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : DoseLogRepository {
 
     override fun getLogsForToday(): Flow<List<DoseLog>> {
@@ -33,7 +35,7 @@ class DoseLogRepositoryImpl @Inject constructor(
         medicineName: String,
         scheduledTime: String,
         status: DoseStatus
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         val entity = DoseLogEntity(
             id = UUID.randomUUID().toString(),
             medicineId = medicineId,
@@ -46,7 +48,7 @@ class DoseLogRepositoryImpl @Inject constructor(
         doseLogDao.insertLog(entity)
     }
 
-    override suspend fun insertLog(log: DoseLog) = withContext(Dispatchers.IO) {
+    override suspend fun insertLog(log: DoseLog) = withContext(ioDispatcher) {
         doseLogDao.insertLog(DoseLogEntity.fromDomain(log))
     }
 }

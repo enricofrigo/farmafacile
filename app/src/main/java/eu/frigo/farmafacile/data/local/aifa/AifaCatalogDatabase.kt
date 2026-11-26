@@ -10,7 +10,7 @@ import androidx.room.RoomDatabase
         CatalogMetadataEntity::class
     ],
     version = 2,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AifaCatalogDatabase : RoomDatabase() {
     abstract fun aifaMedicineDao(): AifaMedicineDao

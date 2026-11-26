@@ -3,9 +3,10 @@ package eu.frigo.farmafacile.data.repository
 import com.google.gson.Gson
 import eu.frigo.farmafacile.data.local.user.UserMedicineDao
 import eu.frigo.farmafacile.data.local.user.UserMedicineEntity
+import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -15,7 +16,8 @@ import javax.inject.Singleton
 @Singleton
 class UserMedicineRepositoryImpl @Inject constructor(
     private val userMedicineDao: UserMedicineDao,
-    private val gson: Gson
+    private val gson: Gson,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : UserMedicineRepository {
 
     override fun getMedicinesByList(listId: String): Flow<List<UserMedicine>> {
@@ -30,19 +32,19 @@ class UserMedicineRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun getMedicineById(id: String): UserMedicine? = withContext(Dispatchers.IO) {
+    override suspend fun getMedicineById(id: String): UserMedicine? = withContext(ioDispatcher) {
         userMedicineDao.getById(id)?.toDomain(gson)
     }
 
-    override suspend fun insertOrUpdateMedicine(medicine: UserMedicine) = withContext(Dispatchers.IO) {
+    override suspend fun insertOrUpdateMedicine(medicine: UserMedicine) = withContext(ioDispatcher) {
         userMedicineDao.insertOrUpdate(UserMedicineEntity.fromDomain(medicine, gson))
     }
 
-    override suspend fun softDeleteMedicine(id: String) = withContext(Dispatchers.IO) {
+    override suspend fun softDeleteMedicine(id: String) = withContext(ioDispatcher) {
         userMedicineDao.softDelete(id)
     }
 
-    override suspend fun hardDeleteMedicine(id: String) = withContext(Dispatchers.IO) {
+    override suspend fun hardDeleteMedicine(id: String) = withContext(ioDispatcher) {
         userMedicineDao.hardDelete(id)
     }
 }

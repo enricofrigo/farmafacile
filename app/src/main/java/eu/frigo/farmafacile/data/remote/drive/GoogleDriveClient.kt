@@ -3,13 +3,10 @@ package eu.frigo.farmafacile.data.remote.drive
 import android.content.Context
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
+import eu.frigo.farmafacile.di.IoDispatcher
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -18,7 +15,8 @@ import javax.inject.Singleton
 class GoogleDriveClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val okHttpClient: OkHttpClient,
-    private val gson: Gson
+    private val gson: Gson,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
     companion object {
         const val DRIVE_API_FILES_URL = "https://www.googleapis.com/drive/v3/files"
@@ -45,7 +43,7 @@ class GoogleDriveClient @Inject constructor(
     /**
      * Saves payload locally as an exportable/shareable JSON backup file in app files directory.
      */
-    suspend fun saveLocalBackupFile(listId: String, payload: DriveListSyncPayload): File = withContext(Dispatchers.IO) {
+    suspend fun saveLocalBackupFile(listId: String, payload: DriveListSyncPayload): File = withContext(ioDispatcher) {
         val dir = File(context.filesDir, "drive_exports").apply { mkdirs() }
         val file = File(dir, "list_${listId}.json")
         file.writeText(serializePayload(payload))
@@ -55,7 +53,7 @@ class GoogleDriveClient @Inject constructor(
     /**
      * Reads a local JSON file payload.
      */
-    suspend fun readLocalBackupFile(file: File): DriveListSyncPayload? = withContext(Dispatchers.IO) {
+    suspend fun readLocalBackupFile(file: File): DriveListSyncPayload? = withContext(ioDispatcher) {
         if (!file.exists()) return@withContext null
         deserializePayload(file.readText())
     }

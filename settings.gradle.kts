@@ -22,3 +22,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "FarmaFacile"
 include(":app")
+include(":core:model")
+include(":core:scanner")
+include(":integration:mlkit")

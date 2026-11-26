@@ -5,10 +5,11 @@ import eu.frigo.farmafacile.data.local.aifa.CatalogMetadataEntity
 import eu.frigo.farmafacile.data.local.aifa.MedicalDeviceDao
 import eu.frigo.farmafacile.data.remote.aifa.MedicalDeviceRemoteDataSource
 import eu.frigo.farmafacile.data.remote.aifa.MedicalDeviceZipStreamingParser
+import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.model.MedicalDevice
 import eu.frigo.farmafacile.domain.model.SyncProgress
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -24,7 +25,8 @@ class MedicalDeviceRepositoryImpl @Inject constructor(
     private val medicalDeviceDao: MedicalDeviceDao,
     private val catalogMetadataDao: CatalogMetadataDao,
     private val remoteDataSource: MedicalDeviceRemoteDataSource,
-    private val zipStreamingParser: MedicalDeviceZipStreamingParser
+    private val zipStreamingParser: MedicalDeviceZipStreamingParser,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : MedicalDeviceRepository {
 
     companion object {
@@ -32,15 +34,15 @@ class MedicalDeviceRepositoryImpl @Inject constructor(
         const val ESTIMATED_DEVICES_TOTAL_RECORDS = 1_700_000
     }
 
-    override suspend fun getDeviceByRdmId(rdmId: String): MedicalDevice? = withContext(Dispatchers.IO) {
+    override suspend fun getDeviceByRdmId(rdmId: String): MedicalDevice? = withContext(ioDispatcher) {
         medicalDeviceDao.getByRdmId(rdmId.trim())?.toDomain()
     }
 
-    override suspend fun getDeviceByCatalogCode(catalogCode: String): MedicalDevice? = withContext(Dispatchers.IO) {
+    override suspend fun getDeviceByCatalogCode(catalogCode: String): MedicalDevice? = withContext(ioDispatcher) {
         medicalDeviceDao.getByCatalogCode(catalogCode.trim())?.toDomain()
     }
 
-    override suspend fun findDeviceByCodeOrGtin(code: String): MedicalDevice? = withContext(Dispatchers.IO) {
+    override suspend fun findDeviceByCodeOrGtin(code: String): MedicalDevice? = withContext(ioDispatcher) {
         val cleanCode = code.trim()
         if (cleanCode.isBlank()) return@withContext null
         
@@ -50,7 +52,7 @@ class MedicalDeviceRepositoryImpl @Inject constructor(
         medicalDeviceDao.findByCode(cleanCode)?.toDomain()
     }
 
-    override suspend fun searchDevices(query: String, limit: Int): List<MedicalDevice> = withContext(Dispatchers.IO) {
+    override suspend fun searchDevices(query: String, limit: Int): List<MedicalDevice> = withContext(ioDispatcher) {
         medicalDeviceDao.searchDevices(query.trim(), limit).map { it.toDomain() }
     }
 
@@ -62,7 +64,7 @@ class MedicalDeviceRepositoryImpl @Inject constructor(
         return catalogMetadataDao.getMetadata(METADATA_KEY_DEVICES_LAST_UPDATED).map { it?.timestamp }
     }
 
-    override suspend fun syncMedicalDevices(onProgress: ((progress: SyncProgress) -> Unit)?): Result<Int> = withContext(Dispatchers.IO) {
+    override suspend fun syncMedicalDevices(onProgress: ((progress: SyncProgress) -> Unit)?): Result<Int> = withContext(ioDispatcher) {
         runCatching {
             var downloadedZipFile: File? = null
             var totalImported = 0
@@ -103,7 +105,7 @@ class MedicalDeviceRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun isDevicesOutdated(maxAgeDays: Long): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun isDevicesOutdated(maxAgeDays: Long): Boolean = withContext(ioDispatcher) {
         val metadata = catalogMetadataDao.getMetadataSync(METADATA_KEY_DEVICES_LAST_UPDATED)
         if (metadata == null) return@withContext true
         val ageMillis = System.currentTimeMillis() - metadata.timestamp

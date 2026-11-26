@@ -5,10 +5,11 @@ import eu.frigo.farmafacile.data.local.aifa.CatalogMetadataDao
 import eu.frigo.farmafacile.data.local.aifa.CatalogMetadataEntity
 import eu.frigo.farmafacile.data.remote.aifa.AifaCsvStreamingParser
 import eu.frigo.farmafacile.data.remote.aifa.AifaRemoteDataSource
+import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.model.AifaMedicine
 import eu.frigo.farmafacile.domain.model.SyncProgress
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -24,7 +25,8 @@ class AifaCatalogRepositoryImpl @Inject constructor(
     private val aifaMedicineDao: AifaMedicineDao,
     private val catalogMetadataDao: CatalogMetadataDao,
     private val remoteDataSource: AifaRemoteDataSource,
-    private val csvParser: AifaCsvStreamingParser
+    private val csvParser: AifaCsvStreamingParser,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : AifaCatalogRepository {
 
     companion object {
@@ -32,12 +34,12 @@ class AifaCatalogRepositoryImpl @Inject constructor(
         const val ESTIMATED_AIFA_TOTAL_RECORDS = 150_000
     }
 
-    override suspend fun getMedicineByAic(aic: String): AifaMedicine? = withContext(Dispatchers.IO) {
+    override suspend fun getMedicineByAic(aic: String): AifaMedicine? = withContext(ioDispatcher) {
         val cleanAic = aic.trim().padStart(9, '0')
         aifaMedicineDao.getByAic(cleanAic)?.toDomain()
     }
 
-    override suspend fun searchMedicines(query: String, limit: Int): List<AifaMedicine> = withContext(Dispatchers.IO) {
+    override suspend fun searchMedicines(query: String, limit: Int): List<AifaMedicine> = withContext(ioDispatcher) {
         aifaMedicineDao.searchMedicines(query, limit).map { it.toDomain() }
     }
 
@@ -49,7 +51,7 @@ class AifaCatalogRepositoryImpl @Inject constructor(
         return aifaMedicineDao.count()
     }
 
-    override suspend fun syncCatalog(onProgress: ((progress: SyncProgress) -> Unit)?): Result<Int> = withContext(Dispatchers.IO) {
+    override suspend fun syncCatalog(onProgress: ((progress: SyncProgress) -> Unit)?): Result<Int> = withContext(ioDispatcher) {
         runCatching {
             var downloadedFile: File? = null
             var totalImported = 0
@@ -90,7 +92,7 @@ class AifaCatalogRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun isCatalogOutdated(maxAgeDays: Long): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun isCatalogOutdated(maxAgeDays: Long): Boolean = withContext(ioDispatcher) {
         val metadata = catalogMetadataDao.getMetadataSync(METADATA_KEY_LAST_UPDATED)
         if (metadata == null) return@withContext true
         val ageMillis = System.currentTimeMillis() - metadata.timestamp

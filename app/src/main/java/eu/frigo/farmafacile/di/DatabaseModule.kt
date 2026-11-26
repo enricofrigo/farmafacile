@@ -30,6 +30,7 @@ object DatabaseModule {
             AifaCatalogDatabase::class.java,
             "aifa_catalog.db"
         )
+            // Public AIFA/RDM catalog is regenerable via streaming download
             .fallbackToDestructiveMigration()
             .build()
     }
@@ -42,7 +43,7 @@ object DatabaseModule {
             MedTrackUserDatabase::class.java,
             "medtrack_user.db"
         )
-            .fallbackToDestructiveMigration()
+            .addMigrations(*MedTrackUserDatabase.ALL_MIGRATIONS)
             .build()
     }
 

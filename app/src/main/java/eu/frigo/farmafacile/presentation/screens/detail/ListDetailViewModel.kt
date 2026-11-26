@@ -142,8 +142,9 @@ class ListDetailViewModel @Inject constructor(
      * (https://medicinali.aifa.gov.it/) or Google search using the AIC code.
      */
     fun resolveLeafletUrl(medicine: UserMedicine): String {
-        return if (!medicine.leafletUrl.isNullOrBlank()) {
-            medicine.leafletUrl
+        val directUrl = medicine.leafletUrl
+        return if (!directUrl.isNullOrBlank()) {
+            directUrl
         } else if (!medicine.aic.isNullOrBlank()) {
             // Fallback search link on AIFA portal
             "https://medicinali.aifa.gov.it/"

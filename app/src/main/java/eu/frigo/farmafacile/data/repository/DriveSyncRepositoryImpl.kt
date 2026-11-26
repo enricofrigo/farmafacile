@@ -9,13 +9,14 @@ import eu.frigo.farmafacile.data.local.user.UserMedicineDao
 import eu.frigo.farmafacile.data.local.user.UserMedicineEntity
 import eu.frigo.farmafacile.data.remote.drive.DriveListSyncPayload
 import eu.frigo.farmafacile.data.remote.drive.GoogleDriveClient
+import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.model.MedicineList
 import eu.frigo.farmafacile.domain.model.SyncLog
 import eu.frigo.farmafacile.domain.repository.DriveSyncRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.usecase.MergeResult
 import eu.frigo.farmafacile.domain.usecase.SyncConflictResolver
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -31,7 +32,8 @@ class DriveSyncRepositoryImpl @Inject constructor(
     private val driveClient: GoogleDriveClient,
     private val conflictResolver: SyncConflictResolver,
     private val settingsRepository: SettingsRepository,
-    private val gson: Gson
+    private val gson: Gson,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : DriveSyncRepository {
 
     override suspend fun hasUserConsentedToSync(): Boolean {
@@ -46,7 +48,7 @@ class DriveSyncRepositoryImpl @Inject constructor(
         return syncLogDao.getLogsForList(listId).map { list -> list.map { it.toDomain() } }
     }
 
-    override suspend fun uploadListToDrive(list: MedicineList): Result<String> = withContext(Dispatchers.IO) {
+    override suspend fun uploadListToDrive(list: MedicineList): Result<String> = withContext(ioDispatcher) {
         runCatching {
             if (!hasUserConsentedToSync()) {
                 throw IllegalStateException("Consenso privacy non ancora concesso per la condivisione dei dati sanitari.")
@@ -76,7 +78,7 @@ class DriveSyncRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun syncListWithDrive(list: MedicineList): Result<List<SyncLog>> = withContext(Dispatchers.IO) {
+    override suspend fun syncListWithDrive(list: MedicineList): Result<List<SyncLog>> = withContext(ioDispatcher) {
         runCatching {
             if (!hasUserConsentedToSync()) {
                 throw IllegalStateException("Consenso privacy non ancora accordato.")

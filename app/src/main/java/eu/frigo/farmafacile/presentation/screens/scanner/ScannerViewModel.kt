@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import eu.frigo.farmafacile.core.gs1.Gs1BarcodeData
+import eu.frigo.farmafacile.core.scanner.BarcodeFrameAnalyzerFactory
 import eu.frigo.farmafacile.domain.model.AifaMedicine
 import eu.frigo.farmafacile.domain.model.MedicalDevice
 import eu.frigo.farmafacile.domain.model.UserMedicine
@@ -37,6 +38,7 @@ data class ScannerUiState(
 @HiltViewModel
 class ScannerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
+    val barcodeAnalyzerFactory: BarcodeFrameAnalyzerFactory,
     private val parseGs1BarcodeUseCase: ParseGs1BarcodeUseCase,
     private val aifaCatalogRepository: AifaCatalogRepository,
     private val medicalDeviceRepository: MedicalDeviceRepository,
@@ -58,10 +60,16 @@ class ScannerViewModel @Inject constructor(
         )
 
         viewModelScope.launch {
+            val aic = parsedData.aic
+            val manufacturerCode = parsedData.manufacturerCode
+            val gtin = parsedData.gtin
+            val lotNumber = parsedData.lotNumber
+            val serialNumber = parsedData.serialNumber
+
             // 1. Search AIFA medicines by AIC (AI 716) if present
             var aifaMatch: AifaMedicine? = null
-            if (parsedData.aic != null) {
-                aifaMatch = aifaCatalogRepository.getMedicineByAic(parsedData.aic)
+            if (aic != null) {
+                aifaMatch = aifaCatalogRepository.getMedicineByAic(aic)
             }
 
             if (aifaMatch != null) {
@@ -79,35 +87,35 @@ class ScannerViewModel @Inject constructor(
             var deviceMatch: MedicalDevice? = null
 
             // 2a. Check AI (240) / AI (241) Manufacturer Product / Catalog Code
-            if (!parsedData.manufacturerCode.isNullOrBlank()) {
-                deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(parsedData.manufacturerCode)
+            if (!manufacturerCode.isNullOrBlank()) {
+                deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(manufacturerCode)
             }
 
             // 2b. Check GTIN (AI 01)
-            if (deviceMatch == null && !parsedData.gtin.isNullOrBlank()) {
-                deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(parsedData.gtin)
+            if (deviceMatch == null && !gtin.isNullOrBlank()) {
+                deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(gtin)
                 // Also check without leading zero if 14 digits (13-digit EAN)
-                if (deviceMatch == null && parsedData.gtin.startsWith("0")) {
-                    deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(parsedData.gtin.drop(1))
+                if (deviceMatch == null && gtin.startsWith("0")) {
+                    deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(gtin.drop(1))
                 }
             }
 
             // 2c. Check AIC candidate as RDM ID (if AI 716 was scanned but not in AIFA)
-            if (deviceMatch == null && !parsedData.aic.isNullOrBlank()) {
-                val rdmCandidate = parsedData.aic.trimStart('0')
+            if (deviceMatch == null && !aic.isNullOrBlank()) {
+                val rdmCandidate = aic.trimStart('0')
                 deviceMatch = medicalDeviceRepository.getDeviceByRdmId(rdmCandidate)
                 if (deviceMatch == null) {
-                    deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(parsedData.aic)
+                    deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(aic)
                 }
             }
 
             // 2d. Check Lot / Serial / Raw Barcode content as Catalog Code candidate
-            if (deviceMatch == null && !parsedData.lotNumber.isNullOrBlank()) {
-                deviceMatch = medicalDeviceRepository.getDeviceByCatalogCode(parsedData.lotNumber)
+            if (deviceMatch == null && !lotNumber.isNullOrBlank()) {
+                deviceMatch = medicalDeviceRepository.getDeviceByCatalogCode(lotNumber)
             }
 
-            if (deviceMatch == null && !parsedData.serialNumber.isNullOrBlank()) {
-                deviceMatch = medicalDeviceRepository.getDeviceByCatalogCode(parsedData.serialNumber)
+            if (deviceMatch == null && !serialNumber.isNullOrBlank()) {
+                deviceMatch = medicalDeviceRepository.getDeviceByCatalogCode(serialNumber)
             }
 
             if (deviceMatch == null && rawValue.isNotBlank()) {

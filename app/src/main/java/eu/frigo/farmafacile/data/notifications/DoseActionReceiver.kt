@@ -5,10 +5,11 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.AndroidEntryPoint
+import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.model.DoseStatus
 import eu.frigo.farmafacile.domain.repository.DoseLogRepository
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -17,6 +18,10 @@ class DoseActionReceiver : BroadcastReceiver() {
 
     @Inject
     lateinit var doseLogRepository: DoseLogRepository
+
+    @Inject
+    @IoDispatcher
+    lateinit var ioDispatcher: CoroutineDispatcher
 
     override fun onReceive(context: Context, intent: Intent) {
         val medicineId = intent.getStringExtra(NotificationHelper.EXTRA_MEDICINE_ID) ?: return
@@ -37,7 +42,7 @@ class DoseActionReceiver : BroadcastReceiver() {
 
         // Record dose log asynchronously
         val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        CoroutineScope(ioDispatcher).launch {
             try {
                 doseLogRepository.logDose(medicineId, medicineName, scheduledTime, status)
             } finally {
