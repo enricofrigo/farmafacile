@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-and-verify:
-    name: Test, Lint & Release R8 Check
+    name: Test, Lint & Release R8 Check (FOSS + GPlay)
     runs-on: ubuntu-latest
 
     steps:
@@ -28,27 +28,35 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Unit Tests (all modules)
-        run: ./gradlew :core:model:test :app:testDebugUnitTest --stacktrace
+      - name: Run Unit Tests (all modules & flavors)
+        run: ./gradlew :core:model:test :integration:zxing:testDebugUnitTest :app:testFossDebugUnitTest :app:testGplayDebugUnitTest --stacktrace
 
-      - name: Run Android Lint
-        run: ./gradlew lintDebug --stacktrace
+      - name: Verify FOSS Classpath (no Google Play Services / ML Kit)
+        run: |
+          DEPS=$(./gradlew :app:dependencies --configuration fossReleaseRuntimeClasspath)
+          if echo "$DEPS" | grep -E "com\.google\.(android\.gms|mlkit|firebase)"; then
+            echo "ERROR: Proprietary Google dependency found in fossReleaseRuntimeClasspath!"
+            exit 1
+          fi
 
-      - name: Build Release APK (R8 / ProGuard verification)
-        run: ./gradlew assembleRelease --stacktrace
+      - name: Run Android Lint (FOSS)
+        run: ./gradlew :app:lintFossDebug --stacktrace
+
+      - name: Build Release APKs (FOSS & GPlay with R8)
+        run: ./gradlew :app:assembleFossRelease :app:assembleGplayRelease --stacktrace
 
       - name: Upload Lint Report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: lint-results
-          path: app/build/reports/lint-results-debug.html
+          path: app/build/reports/lint-results-fossDebug.html
           if-no-files-found: ignore
 
-      - name: Upload R8 Mapping
+      - name: Upload R8 Mappings
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: release-r8-mapping
-          path: app/build/outputs/mapping/release/mapping.txt
+          name: release-r8-mappings
+          path: app/build/outputs/mapping/*/mapping.txt
           if-no-files-found: ignore

@@ -4,23 +4,50 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
+import eu.frigo.farmafacile.core.utils.DoseScheduleKeyFormatter
 import eu.frigo.farmafacile.domain.model.UserMedicine
-import java.time.LocalDate
+import java.time.Clock
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Low-level gateway over Android's AlarmManager, abstracted for JVM unit testing.
+ */
+interface AlarmGateway {
+    fun scheduleExpiryAlarm(
+        medicine: UserMedicine,
+        listName: String,
+        daysBefore: Int,
+        triggerAtMillis: Long
+    ): String
+
+    fun scheduleDosageAlarm(
+        medicine: UserMedicine,
+        timeStr: String,
+        scheduledTimeIso: String,
+        triggerAtMillis: Long
+    ): String
+
+    fun cancelAlarmByUri(uriString: String)
+}
+
 @Singleton
 class AlarmScheduler @Inject constructor(
-    @ApplicationContext private val context: Context
-) {
+    @ApplicationContext private val context: Context,
+    private val clock: Clock
+) : AlarmGateway {
+
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     companion object {
+        const val ACTION_EXPIRY_ALARM = "eu.frigo.farmafacile.ACTION_EXPIRY_ALARM"
+        const val ACTION_DOSAGE_ALARM = "eu.frigo.farmafacile.ACTION_DOSAGE_ALARM"
+
         const val EXTRA_TYPE = "extra_alarm_type"
         const val TYPE_EXPIRY = "type_expiry"
         const val TYPE_DOSAGE = "type_dosage"
@@ -30,86 +57,111 @@ class AlarmScheduler @Inject constructor(
         const val EXTRA_LIST_NAME = "extra_list_name"
         const val EXTRA_DAYS_REMAINING = "extra_days_remaining"
         const val EXTRA_SCHEDULED_TIME = "extra_scheduled_time"
+        const val EXTRA_DOSAGE_TIME = "extra_dosage_time"
         const val EXTRA_INSTRUCTIONS = "extra_instructions"
     }
 
-    /**
-     * Schedules reminders for a medicine's expiration date (e.g. 30, 15, and 7 days prior).
-     */
-    fun scheduleExpiryReminders(medicine: UserMedicine, listName: String, thresholdDays: List<Int> = listOf(30, 15, 7, 0)) {
-        val expiry = medicine.expiryDate ?: return
-        val today = LocalDate.now()
+    override fun scheduleExpiryAlarm(
+        medicine: UserMedicine,
+        listName: String,
+        daysBefore: Int,
+        triggerAtMillis: Long
+    ): String {
+        val uriString = AlarmKeySpec.expiryUri(medicine.id, daysBefore)
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
+            action = ACTION_EXPIRY_ALARM
+            data = Uri.parse(uriString)
+            putExtra(EXTRA_TYPE, TYPE_EXPIRY)
+            putExtra(EXTRA_MEDICINE_ID, medicine.id)
+            putExtra(EXTRA_MEDICINE_NAME, medicine.name)
+            putExtra(EXTRA_LIST_NAME, listName)
+            putExtra(EXTRA_DAYS_REMAINING, daysBefore.toLong())
+        }
 
-        for (daysBefore in thresholdDays) {
-            val reminderDate = expiry.minusDays(daysBefore.toLong())
-            if (!reminderDate.isBefore(today)) {
-                val triggerDateTime = reminderDate.atTime(9, 0) // 09:00 AM
-                val triggerEpoch = triggerDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            AlarmKeySpec.stablePositiveId(uriString),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
-                if (triggerEpoch > System.currentTimeMillis()) {
-                    val intent = Intent(context, AlarmReceiver::class.java).apply {
-                        action = "eu.frigo.farmafacile.ACTION_EXPIRY_ALARM"
-                        putExtra(EXTRA_TYPE, TYPE_EXPIRY)
-                        putExtra(EXTRA_MEDICINE_ID, medicine.id)
-                        putExtra(EXTRA_MEDICINE_NAME, medicine.name)
-                        putExtra(EXTRA_LIST_NAME, listName)
-                        putExtra(EXTRA_DAYS_REMAINING, daysBefore.toLong())
-                    }
+        setExactAlarm(triggerAtMillis, pendingIntent)
+        return uriString
+    }
 
-                    val requestCode = (medicine.id.hashCode() * 31 + daysBefore).coerceAtLeast(0)
-                    val pendingIntent = PendingIntent.getBroadcast(
-                        context,
-                        requestCode,
-                        intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
+    override fun scheduleDosageAlarm(
+        medicine: UserMedicine,
+        timeStr: String,
+        scheduledTimeIso: String,
+        triggerAtMillis: Long
+    ): String {
+        val uriString = AlarmKeySpec.dosageUri(medicine.id, timeStr)
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
+            action = ACTION_DOSAGE_ALARM
+            data = Uri.parse(uriString)
+            putExtra(EXTRA_TYPE, TYPE_DOSAGE)
+            putExtra(EXTRA_MEDICINE_ID, medicine.id)
+            putExtra(EXTRA_MEDICINE_NAME, medicine.name)
+            putExtra(EXTRA_SCHEDULED_TIME, scheduledTimeIso)
+            putExtra(EXTRA_DOSAGE_TIME, timeStr)
+            putExtra(EXTRA_INSTRUCTIONS, medicine.dosageSchedule?.instructions)
+        }
 
-                    setExactAlarm(triggerEpoch, pendingIntent)
-                }
-            }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            AlarmKeySpec.stablePositiveId(uriString),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        setExactAlarm(triggerAtMillis, pendingIntent)
+        return uriString
+    }
+
+    override fun cancelAlarmByUri(uriString: String) {
+        val action = when {
+            AlarmKeySpec.isExpiryUri(uriString) -> ACTION_EXPIRY_ALARM
+            AlarmKeySpec.isDosageUri(uriString) -> ACTION_DOSAGE_ALARM
+            else -> return
+        }
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
+            this.action = action
+            data = Uri.parse(uriString)
+        }
+        val existingPendingIntent = PendingIntent.getBroadcast(
+            context,
+            AlarmKeySpec.stablePositiveId(uriString),
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (existingPendingIntent != null) {
+            alarmManager.cancel(existingPendingIntent)
+            existingPendingIntent.cancel()
         }
     }
 
     /**
-     * Schedules recurring daily dosage alarms for configured times (e.g., ["08:00", "20:00"]).
+     * Schedules the next daily occurrence for a single dosage time slot strictly after now.
+     * Used by AlarmReceiver immediately after firing so dosage reminders recur every day.
      */
-    fun scheduleDosageReminders(medicine: UserMedicine) {
-        val schedule = medicine.dosageSchedule ?: return
-        if (!schedule.isActive || schedule.times.isEmpty()) return
+    fun scheduleNextDosageOccurrence(medicine: UserMedicine, timeStr: String): String? {
+        val schedule = medicine.dosageSchedule ?: return null
+        if (!schedule.isActive || timeStr !in schedule.times) return null
+        val localTime = runCatching { LocalTime.parse(timeStr) }.getOrNull() ?: return null
 
-        val now = LocalDateTime.now()
-
-        for ((index, timeStr) in schedule.times.withIndex()) {
-            val localTime = runCatching { LocalTime.parse(timeStr) }.getOrNull() ?: continue
-            var targetDateTime = now.with(localTime)
-
-            // If time has already passed today, schedule for tomorrow
-            if (targetDateTime.isBefore(now) || targetDateTime.isEqual(now)) {
-                targetDateTime = targetDateTime.plusDays(1)
-            }
-
-            val triggerEpoch = targetDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            val formattedTime = targetDateTime.toString()
-
-            val intent = Intent(context, AlarmReceiver::class.java).apply {
-                action = "eu.frigo.farmafacile.ACTION_DOSAGE_ALARM"
-                putExtra(EXTRA_TYPE, TYPE_DOSAGE)
-                putExtra(EXTRA_MEDICINE_ID, medicine.id)
-                putExtra(EXTRA_MEDICINE_NAME, medicine.name)
-                putExtra(EXTRA_SCHEDULED_TIME, formattedTime)
-                putExtra(EXTRA_INSTRUCTIONS, schedule.instructions)
-            }
-
-            val requestCode = (medicine.id.hashCode() * 67 + index).coerceAtLeast(0)
-            val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                requestCode,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            setExactAlarm(triggerEpoch, pendingIntent)
+        val now = LocalDateTime.now(clock)
+        var targetDateTime = now.toLocalDate().atTime(localTime)
+        if (!targetDateTime.isAfter(now)) {
+            targetDateTime = targetDateTime.plusDays(1)
         }
+
+        val triggerMillis = targetDateTime.atZone(clock.zone).toInstant().toEpochMilli()
+        return scheduleDosageAlarm(
+            medicine = medicine,
+            timeStr = timeStr,
+            scheduledTimeIso = DoseScheduleKeyFormatter.format(targetDateTime),
+            triggerAtMillis = triggerMillis
+        )
     }
 
     private fun setExactAlarm(triggerMillis: Long, pendingIntent: PendingIntent) {

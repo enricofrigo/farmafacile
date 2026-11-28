@@ -4,21 +4,23 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import eu.frigo.farmafacile.data.notifications.AlarmScheduler
 import eu.frigo.farmafacile.domain.model.DosageSchedule
 import eu.frigo.farmafacile.domain.model.UserMedicine
-import eu.frigo.farmafacile.domain.repository.MedicineListRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
+import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 
 data class AddEditUiState(
     val medicineId: String? = null,
+    val existingCreatedAt: Long? = null,
     val name: String = "",
     val activeIngredient: String = "",
     val aic: String = "",
@@ -41,8 +43,8 @@ data class AddEditUiState(
 class AddEditMedicineViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val userMedicineRepository: UserMedicineRepository,
-    private val medicineListRepository: MedicineListRepository,
-    private val alarmScheduler: AlarmScheduler
+    private val reminderScheduler: ReminderScheduler,
+    private val clock: Clock
 ) : ViewModel() {
 
     val listId: String = checkNotNull(savedStateHandle["listId"])
@@ -59,12 +61,14 @@ class AddEditMedicineViewModel @Inject constructor(
         if (!existingMedId.isNullOrBlank()) {
             loadExistingMedicine(existingMedId)
         } else {
-            _uiState.value = _uiState.value.copy(
-                aic = initialAic ?: "",
-                expiryDate = initialExpiry?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
-                lotNumber = initialLot ?: "",
-                serialNumber = initialSerial ?: ""
-            )
+            _uiState.update {
+                it.copy(
+                    aic = initialAic ?: "",
+                    expiryDate = initialExpiry?.let { raw -> runCatching { LocalDate.parse(raw) }.getOrNull() },
+                    lotNumber = initialLot ?: "",
+                    serialNumber = initialSerial ?: ""
+                )
+            }
         }
     }
 
@@ -72,62 +76,63 @@ class AddEditMedicineViewModel @Inject constructor(
         viewModelScope.launch {
             val medicine = userMedicineRepository.getMedicineById(id)
             if (medicine != null) {
-                _uiState.value = _uiState.value.copy(
-                    medicineId = medicine.id,
-                    name = medicine.name,
-                    activeIngredient = medicine.activeIngredient ?: "",
-                    aic = medicine.aic ?: "",
-                    expiryDate = medicine.expiryDate,
-                    lotNumber = medicine.lotNumber ?: "",
-                    serialNumber = medicine.serialNumber ?: "",
-                    quantity = medicine.quantity,
-                    notes = medicine.notes ?: "",
-                    leafletUrl = medicine.leafletUrl ?: "",
-                    isManualEntry = medicine.isManualEntry,
-                    isDosageActive = medicine.dosageSchedule?.isActive ?: false,
-                    dosageTimes = medicine.dosageSchedule?.times ?: emptyList(),
-                    dosageInstructions = medicine.dosageSchedule?.instructions ?: ""
-                )
+                _uiState.update {
+                    it.copy(
+                        medicineId = medicine.id,
+                        existingCreatedAt = medicine.createdAt,
+                        name = medicine.name,
+                        activeIngredient = medicine.activeIngredient ?: "",
+                        aic = medicine.aic ?: "",
+                        expiryDate = medicine.expiryDate,
+                        lotNumber = medicine.lotNumber ?: "",
+                        serialNumber = medicine.serialNumber ?: "",
+                        quantity = medicine.quantity,
+                        notes = medicine.notes ?: "",
+                        leafletUrl = medicine.leafletUrl ?: "",
+                        isManualEntry = medicine.isManualEntry,
+                        isDosageActive = medicine.dosageSchedule?.isActive ?: false,
+                        dosageTimes = medicine.dosageSchedule?.times ?: emptyList(),
+                        dosageInstructions = medicine.dosageSchedule?.instructions ?: ""
+                    )
+                }
             }
         }
     }
 
-    fun onNameChanged(value: String) { _uiState.value = _uiState.value.copy(name = value) }
-    fun onActiveIngredientChanged(value: String) { _uiState.value = _uiState.value.copy(activeIngredient = value) }
-    fun onAicChanged(value: String) { _uiState.value = _uiState.value.copy(aic = value) }
-    fun onExpiryDateChanged(date: LocalDate?) { _uiState.value = _uiState.value.copy(expiryDate = date) }
-    fun onLotChanged(value: String) { _uiState.value = _uiState.value.copy(lotNumber = value) }
-    fun onSerialChanged(value: String) { _uiState.value = _uiState.value.copy(serialNumber = value) }
-    fun onQuantityChanged(value: Int) { _uiState.value = _uiState.value.copy(quantity = value.coerceAtLeast(1)) }
-    fun onNotesChanged(value: String) { _uiState.value = _uiState.value.copy(notes = value) }
-    fun onLeafletUrlChanged(value: String) { _uiState.value = _uiState.value.copy(leafletUrl = value) }
-    fun onDosageActiveChanged(active: Boolean) { _uiState.value = _uiState.value.copy(isDosageActive = active) }
-    fun onDosageInstructionsChanged(inst: String) { _uiState.value = _uiState.value.copy(dosageInstructions = inst) }
+    fun onNameChanged(value: String) { _uiState.update { it.copy(name = value) } }
+    fun onActiveIngredientChanged(value: String) { _uiState.update { it.copy(activeIngredient = value) } }
+    fun onAicChanged(value: String) { _uiState.update { it.copy(aic = value) } }
+    fun onExpiryDateChanged(date: LocalDate?) { _uiState.update { it.copy(expiryDate = date) } }
+    fun onLotChanged(value: String) { _uiState.update { it.copy(lotNumber = value) } }
+    fun onSerialChanged(value: String) { _uiState.update { it.copy(serialNumber = value) } }
+    fun onQuantityChanged(value: Int) { _uiState.update { it.copy(quantity = value.coerceAtLeast(0)) } }
+    fun onNotesChanged(value: String) { _uiState.update { it.copy(notes = value) } }
+    fun onLeafletUrlChanged(value: String) { _uiState.update { it.copy(leafletUrl = value) } }
+    fun onDosageActiveChanged(active: Boolean) { _uiState.update { it.copy(isDosageActive = active) } }
+    fun onDosageInstructionsChanged(inst: String) { _uiState.update { it.copy(dosageInstructions = inst) } }
 
     fun addDosageTime(time: String) {
-        val current = _uiState.value.dosageTimes.toMutableList()
-        if (!current.contains(time)) {
-            current.add(time)
-            current.sort()
-            _uiState.value = _uiState.value.copy(dosageTimes = current)
+        _uiState.update { state ->
+            if (time in state.dosageTimes) state
+            else state.copy(dosageTimes = (state.dosageTimes + time).sorted())
         }
     }
 
     fun removeDosageTime(time: String) {
-        val current = _uiState.value.dosageTimes.toMutableList()
-        current.remove(time)
-        _uiState.value = _uiState.value.copy(dosageTimes = current)
+        _uiState.update { state ->
+            state.copy(dosageTimes = state.dosageTimes - time)
+        }
     }
 
     fun save() {
         val state = _uiState.value
         if (state.name.isBlank()) {
-            _uiState.value = _uiState.value.copy(errorMessage = "Il nome del farmaco è obbligatorio")
+            _uiState.update { it.copy(errorMessage = "Il nome del farmaco è obbligatorio") }
             return
         }
 
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSaving = true)
+            _uiState.update { it.copy(isSaving = true) }
 
             val schedule = if (state.isDosageActive && state.dosageTimes.isNotEmpty()) {
                 DosageSchedule(
@@ -137,6 +142,7 @@ class AddEditMedicineViewModel @Inject constructor(
                 )
             } else null
 
+            val nowMillis = clock.millis()
             val medicine = UserMedicine(
                 id = state.medicineId ?: UUID.randomUUID().toString(),
                 listId = listId,
@@ -152,28 +158,23 @@ class AddEditMedicineViewModel @Inject constructor(
                 dosageSchedule = schedule,
                 isManualEntry = state.isManualEntry,
                 isDeleted = false,
-                createdAt = System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis()
+                createdAt = state.existingCreatedAt ?: nowMillis,
+                updatedAt = nowMillis
             )
 
             userMedicineRepository.insertOrUpdateMedicine(medicine)
+            reminderScheduler.syncMedicineReminders(medicine.id)
 
-            // Reschedule notification alarms
-            val list = medicineListRepository.getListById(listId)
-            val listName = list?.name ?: "Lista"
-            alarmScheduler.scheduleExpiryReminders(medicine, listName)
-            if (schedule != null) {
-                alarmScheduler.scheduleDosageReminders(medicine)
+            _uiState.update {
+                it.copy(
+                    isSaving = false,
+                    saveSuccess = true
+                )
             }
-
-            _uiState.value = _uiState.value.copy(
-                isSaving = false,
-                saveSuccess = true
-            )
         }
     }
 
     fun clearError() {
-        _uiState.value = _uiState.value.copy(errorMessage = null)
+        _uiState.update { it.copy(errorMessage = null) }
     }
 }

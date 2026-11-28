@@ -25,6 +25,30 @@ interface AifaMedicineDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBatch(medicines: List<AifaMedicineEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStagingBatch(medicines: List<AifaMedicineStagingEntity>)
+
+    @Query("DELETE FROM aifa_medicines_staging")
+    suspend fun clearStaging()
+
+    @Query(
+        """
+        INSERT OR REPLACE INTO aifa_medicines
+            (aic, denominazione, descrizione, principioAttivo, ditta, forma, codiceAtc, linkBugiardino, linkRcp, statoAmministrativo, fornitura)
+        SELECT
+            aic, denominazione, descrizione, principioAttivo, ditta, forma, codiceAtc, linkBugiardino, linkRcp, statoAmministrativo, fornitura
+        FROM aifa_medicines_staging
+        """
+    )
+    suspend fun copyStagingToLive()
+
+    @Transaction
+    suspend fun swapStagingToLive() {
+        clearCatalog()
+        copyStagingToLive()
+        clearStaging()
+    }
+
     @Query("DELETE FROM aifa_medicines")
     suspend fun clearCatalog()
 

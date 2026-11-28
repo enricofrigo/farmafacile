@@ -70,4 +70,48 @@ class MedTrackUserDatabaseMigrationTest {
             db.close()
         }
     }
+
+    @Test
+    @Throws(IOException::class)
+    fun migrate1To2NormalizesAndDeduplicatesDoseLogs() {
+        val migrationDbName = "medtrack_user_migration_1_2_test.db"
+        helper.createDatabase(migrationDbName, 1).apply {
+            // Insert two logs for the same (medicineId, slot) using the two legacy formats
+            execSQL(
+                """
+                INSERT INTO dose_logs
+                    (id, medicineId, medicineName, scheduledTime, actionTime, status, createdAt)
+                VALUES
+                    ('log-1', 'med-1', 'Tachipirina', '2026-11-27 08:00', 1000, 'SKIPPED', 1000),
+                    ('log-2', 'med-1', 'Tachipirina', '2026-11-27T08:00:00', 2000, 'TAKEN', 2000),
+                    ('log-3', 'med-1', 'Tachipirina', '2026-11-27 20:00', 3000, 'TAKEN', 3000)
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migratedDb = helper.runMigrationsAndValidate(
+            migrationDbName,
+            2,
+            true,
+            MedTrackUserDatabase.MIGRATION_1_2
+        )
+        migratedDb.use { db ->
+            val cursor = db.query(
+                "SELECT id, scheduledTime, status FROM dose_logs ORDER BY scheduledTime ASC"
+            )
+            cursor.use {
+                assertEquals(2, it.count)
+                assertTrue(it.moveToFirst())
+                assertEquals("log-2", it.getString(0))
+                assertEquals("2026-11-27T08:00", it.getString(1))
+                assertEquals("TAKEN", it.getString(2))
+
+                assertTrue(it.moveToNext())
+                assertEquals("log-3", it.getString(0))
+                assertEquals("2026-11-27T20:00", it.getString(1))
+                assertEquals("TAKEN", it.getString(2))
+            }
+        }
+    }
 }

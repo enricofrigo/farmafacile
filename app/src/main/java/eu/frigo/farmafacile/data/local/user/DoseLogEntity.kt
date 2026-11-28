@@ -10,7 +10,8 @@ import eu.frigo.farmafacile.domain.model.DoseStatus
     tableName = "dose_logs",
     indices = [
         Index(value = ["medicineId"]),
-        Index(value = ["scheduledTime"])
+        Index(value = ["scheduledTime"]),
+        Index(value = ["medicineId", "scheduledTime"], unique = true)
     ]
 )
 data class DoseLogEntity(

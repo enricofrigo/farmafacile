@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.AndroidEntryPoint
+import eu.frigo.farmafacile.core.utils.DoseScheduleKeyFormatter
 import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.model.DoseStatus
 import eu.frigo.farmafacile.domain.repository.DoseLogRepository
@@ -26,7 +27,9 @@ class DoseActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val medicineId = intent.getStringExtra(NotificationHelper.EXTRA_MEDICINE_ID) ?: return
         val medicineName = intent.getStringExtra(NotificationHelper.EXTRA_MEDICINE_NAME) ?: ""
-        val scheduledTime = intent.getStringExtra(NotificationHelper.EXTRA_SCHEDULED_TIME) ?: ""
+        val scheduledTime = DoseScheduleKeyFormatter.normalize(
+            intent.getStringExtra(NotificationHelper.EXTRA_SCHEDULED_TIME) ?: ""
+        )
         val notificationId = intent.getIntExtra(NotificationHelper.EXTRA_NOTIFICATION_ID, -1)
 
         val status = when (intent.action) {

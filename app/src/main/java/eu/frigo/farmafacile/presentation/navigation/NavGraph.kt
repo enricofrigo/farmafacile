@@ -19,8 +19,6 @@ import eu.frigo.farmafacile.presentation.screens.scanner.ScannerScreen
 import eu.frigo.farmafacile.presentation.screens.scanner.ScannerViewModel
 import eu.frigo.farmafacile.presentation.screens.settings.SettingsScreen
 import eu.frigo.farmafacile.presentation.screens.settings.SettingsViewModel
-import eu.frigo.farmafacile.presentation.screens.sync.SyncLogsScreen
-import eu.frigo.farmafacile.presentation.screens.sync.SyncLogsViewModel
 
 @Composable
 fun FarmaFacileNavGraph(
@@ -65,9 +63,6 @@ fun FarmaFacileNavGraph(
                 },
                 onNavigateToEdit = { listId, medId ->
                     navController.navigate(Screen.AddEditMedicine.createRoute(listId, medicineId = medId))
-                },
-                onNavigateToSyncLogs = { listId ->
-                    navController.navigate(Screen.SyncLogs.createRoute(listId))
                 }
             )
         }
@@ -116,18 +111,6 @@ fun FarmaFacileNavGraph(
         composable(Screen.Settings.route) {
             val viewModel: SettingsViewModel = hiltViewModel()
             SettingsScreen(
-                viewModel = viewModel,
-                onNavigateBack = { navController.popBackStack() }
-            )
-        }
-
-        // 7. Sync Logs Screen
-        composable(
-            route = Screen.SyncLogs.route,
-            arguments = listOf(navArgument("listId") { type = NavType.StringType })
-        ) {
-            val viewModel: SyncLogsViewModel = hiltViewModel()
-            SyncLogsScreen(
                 viewModel = viewModel,
                 onNavigateBack = { navController.popBackStack() }
             )

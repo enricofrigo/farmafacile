@@ -130,15 +130,80 @@ class UserMedicineDaoTest {
             id = "log-1",
             medicineId = "med-1",
             medicineName = "Tachipirina",
-            scheduledTime = "2026-08-19 08:00",
+            scheduledTime = "2026-08-19T08:00",
             actionTime = 1700000000L,
             status = "TAKEN",
             createdAt = 1700000000L
         )
         doseLogDao.insertLog(log)
 
+        // Updating the same (medicineId, scheduledTime) must replace rather than duplicate
+        doseLogDao.insertLog(log.copy(id = "log-2", status = "SKIPPED"))
+
         val todayLogs = doseLogDao.getLogsForDate("2026-08-19").first()
         assertEquals(1, todayLogs.size)
-        assertEquals("TAKEN", todayLogs[0].status)
+        assertEquals("SKIPPED", todayLogs[0].status)
+    }
+
+    @Test
+    fun testUpdateListPreservesChildMedicines() = runBlocking {
+        val list = MedicineListEntity(
+            id = "list-1",
+            name = "Casa",
+            description = "Armadietto",
+            isShared = false,
+            driveFileId = null,
+            driveFolderName = null,
+            createdAt = 1000L,
+            updatedAt = 1000L
+        )
+        listDao.insertOrUpdate(list)
+
+        val med1 = UserMedicineEntity(
+            id = "med-1",
+            listId = "list-1",
+            name = "Tachipirina 500",
+            activeIngredient = "Paracetamolo",
+            aic = "000367045",
+            expiryDate = "2026-12-31",
+            lotNumber = "LOT1",
+            serialNumber = null,
+            quantity = 2,
+            notes = null,
+            leafletUrl = null,
+            dosageScheduleJson = null,
+            isManualEntry = false,
+            isDeleted = false,
+            createdAt = 1000L,
+            updatedAt = 1000L
+        )
+        val med2 = med1.copy(
+            id = "med-2",
+            name = "Moment 200",
+            activeIngredient = "Ibuprofene",
+            aic = "025669021",
+            quantity = 1
+        )
+        medicineDao.insertOrUpdate(med1)
+        medicineDao.insertOrUpdate(med2)
+
+        // Updating an existing list via @Upsert must NOT trigger ON DELETE CASCADE
+        val updatedList = list.copy(
+            name = "Casa Aggiornata",
+            description = "Armadietto principale",
+            isShared = true,
+            updatedAt = 2000L
+        )
+        listDao.insertOrUpdate(updatedList)
+
+        val retrievedList = listDao.getListById("list-1")
+        assertNotNull(retrievedList)
+        assertEquals("Casa Aggiornata", retrievedList?.name)
+        assertEquals(true, retrievedList?.isShared)
+        assertEquals(2000L, retrievedList?.updatedAt)
+
+        val activeMeds = medicineDao.getActiveMedicinesByList("list-1").first()
+        assertEquals(2, activeMeds.size)
+        assertEquals(setOf("med-1", "med-2"), activeMeds.map { it.id }.toSet())
     }
 }

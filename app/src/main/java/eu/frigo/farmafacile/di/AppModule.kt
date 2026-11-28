@@ -7,7 +7,7 @@ import dagger.hilt.components.SingletonComponent
 import eu.frigo.farmafacile.core.gs1.Gs1DataMatrixParser
 import eu.frigo.farmafacile.data.remote.aifa.AifaCsvStreamingParser
 import eu.frigo.farmafacile.data.remote.aifa.MedicalDeviceZipStreamingParser
-import eu.frigo.farmafacile.domain.usecase.SyncConflictResolver
+import java.time.Clock
 import javax.inject.Singleton
 
 @Module
@@ -16,11 +16,11 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideGs1DataMatrixParser(): Gs1DataMatrixParser = Gs1DataMatrixParser()
+    fun provideClock(): Clock = Clock.systemDefaultZone()
 
     @Provides
     @Singleton
-    fun provideSyncConflictResolver(): SyncConflictResolver = SyncConflictResolver()
+    fun provideGs1DataMatrixParser(): Gs1DataMatrixParser = Gs1DataMatrixParser()
 
     @Provides
     @Singleton

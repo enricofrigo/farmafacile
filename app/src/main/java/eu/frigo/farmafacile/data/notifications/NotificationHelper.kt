@@ -1,10 +1,12 @@
 package eu.frigo.farmafacile.data.notifications
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -33,6 +35,7 @@ object NotificationHelper {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Notifiche per farmaci in scadenza o scaduti"
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 enableLights(true)
                 enableVibration(true)
             }
@@ -43,12 +46,22 @@ object NotificationHelper {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Promemoria orari per l'assunzione dei farmaci prescritti"
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 enableLights(true)
                 enableVibration(true)
             }
 
             notificationManager.createNotificationChannels(listOf(expiryChannel, dosageChannel))
         }
+    }
+
+    private fun buildPublicVersion(context: Context, channelId: String, text: String): Notification {
+        return NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_farmafacile)
+            .setContentTitle("FarmaFacile")
+            .setContentText(text)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
     }
 
     fun showExpiryNotification(
@@ -59,7 +72,7 @@ object NotificationHelper {
         listName: String
     ) {
         val appIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
@@ -68,31 +81,36 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = if (daysRemaining <= 0) {
-            "⚠️ Farmaco Scaduto: $medicineName"
-        } else {
-            "⏳ Scadenza imminente: $medicineName"
+        val title = when {
+            daysRemaining < 0 -> "Farmaco scaduto: $medicineName"
+            daysRemaining == 0L -> "Scade oggi: $medicineName"
+            else -> "Scadenza imminente: $medicineName"
         }
 
-        val text = if (daysRemaining <= 0) {
-            "Il farmaco '$medicineName' nella lista '$listName' è scaduto!"
-        } else {
-            "Il farmaco '$medicineName' nella lista '$listName' scadrà tra $daysRemaining giorni."
+        val text = when {
+            daysRemaining < 0 -> "Il farmaco '$medicineName' nella lista '$listName' è scaduto."
+            daysRemaining == 0L -> "Il farmaco '$medicineName' nella lista '$listName' scade oggi."
+            daysRemaining == 1L -> "Il farmaco '$medicineName' nella lista '$listName' scadrà domani."
+            else -> "Il farmaco '$medicineName' nella lista '$listName' scadrà tra $daysRemaining giorni."
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_EXPIRY_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_farmafacile)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                buildPublicVersion(context, CHANNEL_EXPIRY_ID, "Hai un promemoria di scadenza su FarmaFacile")
+            )
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
 
         try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
-        } catch (e: SecurityException) {
+        } catch (_: SecurityException) {
             // Android 13+ POST_NOTIFICATIONS permission not granted
         }
     }
@@ -106,7 +124,7 @@ object NotificationHelper {
         instructions: String?
     ) {
         val appIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -116,8 +134,10 @@ object NotificationHelper {
         )
 
         // Action: Assunto
+        val takenUri = AlarmKeySpec.doseActionUri(ACTION_DOSE_TAKEN, medicineId, scheduledTime)
         val takenIntent = Intent(context, DoseActionReceiver::class.java).apply {
             action = ACTION_DOSE_TAKEN
+            data = Uri.parse(takenUri)
             putExtra(EXTRA_MEDICINE_ID, medicineId)
             putExtra(EXTRA_MEDICINE_NAME, medicineName)
             putExtra(EXTRA_SCHEDULED_TIME, scheduledTime)
@@ -125,14 +145,16 @@ object NotificationHelper {
         }
         val takenPendingIntent = PendingIntent.getBroadcast(
             context,
-            notificationId * 10 + 1,
+            AlarmKeySpec.stablePositiveId(takenUri),
             takenIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         // Action: Salta
+        val skipUri = AlarmKeySpec.doseActionUri(ACTION_DOSE_SKIPPED, medicineId, scheduledTime)
         val skipIntent = Intent(context, DoseActionReceiver::class.java).apply {
             action = ACTION_DOSE_SKIPPED
+            data = Uri.parse(skipUri)
             putExtra(EXTRA_MEDICINE_ID, medicineId)
             putExtra(EXTRA_MEDICINE_NAME, medicineName)
             putExtra(EXTRA_SCHEDULED_TIME, scheduledTime)
@@ -140,7 +162,7 @@ object NotificationHelper {
         }
         val skipPendingIntent = PendingIntent.getBroadcast(
             context,
-            notificationId * 10 + 2,
+            AlarmKeySpec.stablePositiveId(skipUri),
             skipIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -150,12 +172,16 @@ object NotificationHelper {
             ?: "È il momento di assumere $medicineName"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_DOSAGE_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("💊 Promemoria Dose: $medicineName")
+            .setSmallIcon(R.drawable.ic_stat_farmafacile)
+            .setContentTitle("Promemoria Dose: $medicineName")
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                buildPublicVersion(context, CHANNEL_DOSAGE_ID, "Hai un promemoria dose su FarmaFacile")
+            )
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
             .addAction(0, "Assunto", takenPendingIntent)
@@ -164,7 +190,7 @@ object NotificationHelper {
 
         try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
-        } catch (e: SecurityException) {
+        } catch (_: SecurityException) {
             // Android 13+ POST_NOTIFICATIONS permission not granted
         }
     }

@@ -58,4 +58,29 @@ class AifaCsvParserTest {
         assertEquals("RINAZINA", secondItem.denominazione)
         assertEquals("NAFAZOLINA NITRATO", secondItem.principioAttivo)
     }
+
+    @Test
+    fun testParseStreamHandlesMultilineQuotedFields() = runBlocking {
+        val csvData = "\"CODICE_AIC\";\"DENOMINAZIONE\";\"DESCRIZIONE\";\"PA_ASSOCIATI\"\n" +
+            "\"000367045\";\"TISANA KELEMATA\";\"10 BUSTINE\nCON A CAPO\";\"SENNA FOGLIA\"\n" +
+            "\"000590012\";\"RINAZINA\";\"GOCCE NASALI\";\"NAFAZOLINA\""
+
+        val parsed = mutableListOf<AifaMedicineEntity>()
+        val total = parser.parseStream(ByteArrayInputStream(csvData.toByteArray(StandardCharsets.UTF_8))) { batch, _ ->
+            parsed.addAll(batch)
+        }
+
+        assertEquals(2, total)
+        assertEquals("000367045", parsed[0].aic)
+        assertEquals("10 BUSTINE\nCON A CAPO", parsed[0].descrizione)
+        assertEquals("SENNA FOGLIA", parsed[0].principioAttivo)
+        assertEquals("000590012", parsed[1].aic)
+        assertEquals("RINAZINA", parsed[1].denominazione)
+    }
+
+    @Test(expected = java.io.IOException::class)
+    fun testParseStreamRejectsInvalidHeaderOrHtml(): Unit = runBlocking {
+        val htmlErrorPage = "<!DOCTYPE html><html><body>503 Service Unavailable</body></html>"
+        parser.parseStream(ByteArrayInputStream(htmlErrorPage.toByteArray(StandardCharsets.UTF_8))) { _, _ -> }
+    }
 }

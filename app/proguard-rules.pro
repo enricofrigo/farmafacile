@@ -16,7 +16,6 @@
   @com.google.gson.annotations.SerializedName <fields>;
 }
 
-# Keep DTOs and domain models serialized/deserialized via Gson (field names are JSON keys)
--keep class eu.frigo.farmafacile.data.remote.drive.** { *; }
+# Keep domain models serialized/deserialized via Gson (field names are JSON keys)
 -keep class eu.frigo.farmafacile.domain.model.UserMedicine { *; }
 -keep class eu.frigo.farmafacile.domain.model.DosageSchedule { *; }

@@ -7,17 +7,19 @@ import eu.frigo.farmafacile.core.utils.ExpiryUrgencyCalculator
 import eu.frigo.farmafacile.core.utils.ExpiryUrgencyLevel
 import eu.frigo.farmafacile.domain.model.MedicineList
 import eu.frigo.farmafacile.domain.model.SyncProgress
-import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
-import eu.frigo.farmafacile.domain.repository.DriveSyncRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.MedicineListRepository
+import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
+import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 import javax.inject.Inject
@@ -38,8 +40,7 @@ data class ListsUiState(
     val catalogTotalCount: Int = 0,
     val devicesTotalCount: Int = 0,
     val showCreateDialog: Boolean = false,
-    val showPrivacyConsentDialog: Boolean = false,
-    val pendingShareList: MedicineList? = null,
+    val listPendingDeletion: MedicineList? = null,
     val errorMessage: String? = null
 )
 
@@ -49,7 +50,8 @@ class ListsViewModel @Inject constructor(
     private val userMedicineRepository: UserMedicineRepository,
     private val aifaCatalogRepository: AifaCatalogRepository,
     private val medicalDeviceRepository: MedicalDeviceRepository,
-    private val driveSyncRepository: DriveSyncRepository
+    private val settingsRepository: SettingsRepository,
+    private val reminderScheduler: ReminderScheduler
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ListsUiState())
@@ -80,39 +82,42 @@ class ListsViewModel @Inject constructor(
 
     init {
         checkCatalogAge()
-        ensureDefaultList()
+        ensureDefaultListOnce()
     }
 
     private fun checkCatalogAge() {
         viewModelScope.launch {
             val aifaOutdated = aifaCatalogRepository.isCatalogOutdated(45)
             val devicesOutdated = medicalDeviceRepository.isDevicesOutdated(45)
-            _uiState.value = _uiState.value.copy(isCatalogOutdated = (aifaOutdated || devicesOutdated))
+            _uiState.update { it.copy(isCatalogOutdated = (aifaOutdated || devicesOutdated)) }
         }
     }
 
-    private fun ensureDefaultList() {
+    private fun ensureDefaultListOnce() {
         viewModelScope.launch {
-            listRepository.getAllLists().collect { lists ->
-                if (lists.isEmpty()) {
-                    listRepository.insertOrUpdateList(
-                        MedicineList(
-                            id = UUID.randomUUID().toString(),
-                            name = "Casa",
-                            description = "Armadietto farmaci principale"
-                        )
+            val alreadyInitialized = settingsRepository.hasInitializedDefaultList().first()
+            if (alreadyInitialized) return@launch
+
+            val existingLists = listRepository.getAllLists().first()
+            if (existingLists.isEmpty()) {
+                listRepository.insertOrUpdateList(
+                    MedicineList(
+                        id = UUID.randomUUID().toString(),
+                        name = "Casa",
+                        description = "Armadietto farmaci principale"
                     )
-                }
+                )
             }
+            settingsRepository.setDefaultListInitialized(true)
         }
     }
 
     fun openCreateDialog() {
-        _uiState.value = _uiState.value.copy(showCreateDialog = true)
+        _uiState.update { it.copy(showCreateDialog = true) }
     }
 
     fun closeCreateDialog() {
-        _uiState.value = _uiState.value.copy(showCreateDialog = false)
+        _uiState.update { it.copy(showCreateDialog = false) }
     }
 
     fun createList(name: String, description: String?) {
@@ -128,98 +133,73 @@ class ListsViewModel @Inject constructor(
         }
     }
 
-    fun deleteList(id: String) {
-        viewModelScope.launch {
-            listRepository.deleteList(id)
-        }
+    fun requestDeleteList(list: MedicineList) {
+        _uiState.update { it.copy(listPendingDeletion = list) }
     }
 
-    fun onShareListClicked(list: MedicineList) {
-        viewModelScope.launch {
-            val hasConsent = driveSyncRepository.hasUserConsentedToSync()
-            if (hasConsent) {
-                shareList(list)
-            } else {
-                _uiState.value = _uiState.value.copy(
-                    showPrivacyConsentDialog = true,
-                    pendingShareList = list
-                )
-            }
-        }
+    fun dismissDeleteListDialog() {
+        _uiState.update { it.copy(listPendingDeletion = null) }
     }
 
-    fun onPrivacyConsentGranted() {
+    fun confirmDeleteList() {
+        val target = _uiState.value.listPendingDeletion ?: return
+        _uiState.update { it.copy(listPendingDeletion = null) }
         viewModelScope.launch {
-            driveSyncRepository.setUserConsentToSync(true)
-            val pending = _uiState.value.pendingShareList
-            _uiState.value = _uiState.value.copy(
-                showPrivacyConsentDialog = false,
-                pendingShareList = null
-            )
-            if (pending != null) {
-                shareList(pending)
-            }
-        }
-    }
-
-    fun onPrivacyConsentDismissed() {
-        _uiState.value = _uiState.value.copy(
-            showPrivacyConsentDialog = false,
-            pendingShareList = null
-        )
-    }
-
-    private fun shareList(list: MedicineList) {
-        viewModelScope.launch {
-            val result = driveSyncRepository.uploadListToDrive(list)
-            if (result.isFailure) {
-                _uiState.value = _uiState.value.copy(errorMessage = result.exceptionOrNull()?.message)
-            }
+            listRepository.deleteList(target.id)
+            reminderScheduler.reconcileAll()
         }
     }
 
     fun syncCatalogNow() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                isCatalogSyncing = true,
-                catalogSyncProgress = null,
-                catalogSyncStageLabel = "Aggiornamento AIFA..."
-            )
-            
-            // Sync AIFA medicines
-            val aifaResult = aifaCatalogRepository.syncCatalog { progress ->
-                _uiState.value = _uiState.value.copy(
-                    catalogSyncProgress = progress,
-                    catalogSyncStageLabel = "Farmaci AIFA"
+            _uiState.update {
+                it.copy(
+                    isCatalogSyncing = true,
+                    catalogSyncProgress = null,
+                    catalogSyncStageLabel = "Aggiornamento AIFA..."
                 )
             }
-            
-            // Sync Medical Devices
-            _uiState.value = _uiState.value.copy(
-                catalogSyncProgress = null,
-                catalogSyncStageLabel = "Dispositivi Medici..."
-            )
-            val devicesResult = medicalDeviceRepository.syncMedicalDevices { progress ->
-                _uiState.value = _uiState.value.copy(
-                    catalogSyncProgress = progress,
-                    catalogSyncStageLabel = "Dispositivi Medici"
+
+            val aifaResult = aifaCatalogRepository.syncCatalog { progress ->
+                _uiState.update {
+                    it.copy(
+                        catalogSyncProgress = progress,
+                        catalogSyncStageLabel = "Farmaci AIFA"
+                    )
+                }
+            }
+
+            _uiState.update {
+                it.copy(
+                    catalogSyncProgress = null,
+                    catalogSyncStageLabel = "Dispositivi Medici..."
                 )
+            }
+            val devicesResult = medicalDeviceRepository.syncMedicalDevices { progress ->
+                _uiState.update {
+                    it.copy(
+                        catalogSyncProgress = progress,
+                        catalogSyncStageLabel = "Dispositivi Medici"
+                    )
+                }
             }
 
             val hasError = aifaResult.isFailure || devicesResult.isFailure
             val errorMsg = aifaResult.exceptionOrNull()?.message ?: devicesResult.exceptionOrNull()?.message
 
-            _uiState.value = _uiState.value.copy(
-                isCatalogSyncing = false,
-                catalogSyncProgress = null,
-                catalogSyncStageLabel = "",
-                isCatalogOutdated = hasError,
-                errorMessage = if (hasError) errorMsg else null
-            )
+            _uiState.update {
+                it.copy(
+                    isCatalogSyncing = false,
+                    catalogSyncProgress = null,
+                    catalogSyncStageLabel = "",
+                    isCatalogOutdated = hasError,
+                    errorMessage = if (hasError) errorMsg else null
+                )
+            }
         }
     }
 
     fun clearError() {
-        _uiState.value = _uiState.value.copy(errorMessage = null)
+        _uiState.update { it.copy(errorMessage = null) }
     }
 }

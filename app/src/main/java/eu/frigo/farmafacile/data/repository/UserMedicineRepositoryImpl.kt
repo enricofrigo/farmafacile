@@ -44,7 +44,7 @@ class UserMedicineRepositoryImpl @Inject constructor(
         userMedicineDao.softDelete(id)
     }
 
-    override suspend fun hardDeleteMedicine(id: String) = withContext(ioDispatcher) {
-        userMedicineDao.hardDelete(id)
+    override suspend fun restoreMedicine(id: String) = withContext(ioDispatcher) {
+        userMedicineDao.restore(id)
     }
 }

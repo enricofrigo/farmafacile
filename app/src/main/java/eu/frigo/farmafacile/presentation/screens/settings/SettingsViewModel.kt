@@ -7,6 +7,7 @@ import eu.frigo.farmafacile.domain.model.SyncProgress
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
+import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,10 +27,8 @@ data class SettingsUiState(
     val totalDevicesCount: Int = 0,
     val isSyncingDevices: Boolean = false,
     val devicesProgress: SyncProgress? = null,
-    // Notifications & Privacy
+    // Notifications
     val expiryReminderDays: Int = 30,
-    val isSyncConsentGranted: Boolean = false,
-    val showPrivacyDialog: Boolean = false,
     val message: String? = null,
     val errorMessage: String? = null
 )
@@ -38,7 +37,8 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val aifaCatalogRepository: AifaCatalogRepository,
     private val medicalDeviceRepository: MedicalDeviceRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val reminderScheduler: ReminderScheduler
 ) : ViewModel() {
 
     private val _isSyncing = MutableStateFlow(false)
@@ -47,7 +47,6 @@ class SettingsViewModel @Inject constructor(
     private val _devicesProgress = MutableStateFlow<SyncProgress?>(null)
     private val _message = MutableStateFlow<String?>(null)
     private val _errorMessage = MutableStateFlow<String?>(null)
-    private val _showPrivacyDialog = MutableStateFlow(false)
 
     val uiState: StateFlow<SettingsUiState> = combine(
         aifaCatalogRepository.getCatalogLastUpdatedTimestamp(),
@@ -55,12 +54,10 @@ class SettingsViewModel @Inject constructor(
         medicalDeviceRepository.getDevicesLastUpdatedTimestamp(),
         medicalDeviceRepository.getDevicesTotalCount(),
         settingsRepository.getExpiryReminderDays(),
-        settingsRepository.isSyncConsentGranted(),
         _isSyncing,
         _aifaProgress,
         _isSyncingDevices,
         _devicesProgress,
-        _showPrivacyDialog,
         _message,
         _errorMessage
     ) { params ->
@@ -69,14 +66,12 @@ class SettingsViewModel @Inject constructor(
         val devLastUpdated = params[2] as? Long
         val devCount = params[3] as Int
         val expiryDays = params[4] as Int
-        val consent = params[5] as Boolean
-        val syncing = params[6] as Boolean
-        val aifaProg = params[7] as? SyncProgress
-        val syncingDev = params[8] as Boolean
-        val devProg = params[9] as? SyncProgress
-        val showPrivacy = params[10] as Boolean
-        val msg = params[11] as? String
-        val error = params[12] as? String
+        val syncing = params[5] as Boolean
+        val aifaProg = params[6] as? SyncProgress
+        val syncingDev = params[7] as Boolean
+        val devProg = params[8] as? SyncProgress
+        val msg = params[9] as? String
+        val error = params[10] as? String
 
         val isOutdated = lastUpdated == null || (System.currentTimeMillis() - lastUpdated > 45L * 24 * 60 * 60 * 1000)
 
@@ -91,8 +86,6 @@ class SettingsViewModel @Inject constructor(
             isSyncingDevices = syncingDev,
             devicesProgress = devProg,
             expiryReminderDays = expiryDays,
-            isSyncConsentGranted = consent,
-            showPrivacyDialog = showPrivacy,
             message = msg,
             errorMessage = error
         )
@@ -143,21 +136,7 @@ class SettingsViewModel @Inject constructor(
     fun setExpiryDays(days: Int) {
         viewModelScope.launch {
             settingsRepository.setExpiryReminderDays(days)
-        }
-    }
-
-    fun openPrivacyDialog() {
-        _showPrivacyDialog.value = true
-    }
-
-    fun closePrivacyDialog() {
-        _showPrivacyDialog.value = false
-    }
-
-    fun setConsent(granted: Boolean) {
-        viewModelScope.launch {
-            settingsRepository.setSyncConsentGranted(granted)
-            _showPrivacyDialog.value = false
+            reminderScheduler.reconcileAll()
         }
     }
 

@@ -4,16 +4,11 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Generic GS1 DataMatrix parser for pharmaceutical packaging and healthcare / medical devices.
+ * GS1 DataMatrix parser for pharmaceutical packaging and healthcare / medical devices.
  *
- * Supports extraction of standard GS1 Application Identifiers:
- * - (01) GTIN / UDI-DI: 14 digits fixed length
- * - (17) Expiration Date: 6 digits fixed length (YYMMDD), with support for YYMM00 (end of month)
- * - (10) Batch / Lot Number: alphanumeric, variable length up to 20 chars (terminated by GS or end of string)
- * - (21) Serial Number: alphanumeric, variable length up to 20 chars (terminated by GS or end of string)
- * - (716) AIC Code: 9 digits fixed length plain text (without conversion)
- * - (240) Manufacturer Catalog Code / Additional Product ID: variable length up to 30 chars
- * - (241) Customer Part Number: variable length up to 30 chars
+ * Uses a formal GS1 Application Identifier table for fixed-length and variable-length AIs
+ * so unknown/auxiliary AIs (e.g. 11 Production Date, 30 Count, 91-99 Internal) are skipped
+ * accurately without misinterpreting their digits as lot, serial, or expiry fields.
  */
 class Gs1DataMatrixParser {
 
@@ -21,6 +16,75 @@ class Gs1DataMatrixParser {
         const val GS_CHAR = '\u001D' // ASCII 29 Group Separator
         private val SYMBOLOGY_IDENTIFIER_REGEX = Regex("^\\][dDeE][0-9]")
         private val BRACKETED_AI_REGEX = Regex("\\((\\d{2,4})\\)")
+
+        /**
+         * Standard GS1 fixed-length Application Identifiers (data length excluding AI digits).
+         */
+        private val FIXED_LENGTH_AIS: Map<String, Int> = mapOf(
+            "00" to 18, // SSCC
+            "01" to 14, // GTIN
+            "02" to 14, // GTIN of contained trade items
+            "11" to 6,  // Production date (YYMMDD)
+            "12" to 6,  // Due date (YYMMDD)
+            "13" to 6,  // Packaging date (YYMMDD)
+            "15" to 6,  // Best before date (YYMMDD)
+            "16" to 6,  // Sell by date (YYMMDD)
+            "17" to 6,  // Expiration date (YYMMDD)
+            "20" to 2,  // Internal product variant
+            "41" to 13  // 410-417 GLN (handled via 3-digit prefix below, kept explicit)
+        )
+
+        /**
+         * 3-digit fixed-length AIs (data length excluding the 3 AI digits).
+         */
+        private val FIXED_LENGTH_3_AIS: Map<String, Int> = mapOf(
+            "410" to 13, "411" to 13, "412" to 13, "413" to 13,
+            "414" to 13, "415" to 13, "416" to 13, "417" to 13,
+            "716" to 9 // Italian NHRN (AIC)
+        )
+
+        /**
+         * Standard GS1 variable-length Application Identifiers (max data length, terminated by GS or end).
+         */
+        private val VARIABLE_LENGTH_AIS: Map<String, Int> = mapOf(
+            "10" to 20,  // Batch / Lot
+            "21" to 20,  // Serial Number
+            "22" to 20,  // Consumer product variant
+            "30" to 8,   // Variable count of items
+            "37" to 8,   // Count of trade items
+            "240" to 30, // Additional product identification (REF / Catalog code)
+            "241" to 30, // Customer part number
+            "242" to 6,  // Made-to-Order variation number
+            "250" to 30, // Secondary serial number
+            "710" to 20, "711" to 20, "712" to 20, "713" to 20, "714" to 20, "715" to 20,
+            "90" to 30, "91" to 90, "92" to 90, "93" to 90, "94" to 90,
+            "95" to 90, "96" to 90, "97" to 90, "98" to 90, "99" to 90
+        )
+
+        /**
+         * Extracts candidate 9-digit Italian AIC codes from an Italian pharma GTIN-14 / EAN-13
+         * when AI 716 is absent. Callers should verify candidates against the AIFA catalog.
+         *
+         * Italian pharma GTIN-14 format: "0" + "800" (or "80") + 9-digit AIC + check digit.
+         */
+        fun extractItalianAicCandidatesFromGtin(gtin: String?): List<String> {
+            val digits = gtin?.filter { it.isDigit() } ?: return emptyList()
+            val ean13 = when (digits.length) {
+                14 -> if (digits.startsWith("0")) digits.drop(1) else return emptyList()
+                13 -> digits
+                else -> return emptyList()
+            }
+            if (!ean13.startsWith("80")) return emptyList()
+
+            val candidates = linkedSetOf<String>()
+            // Standard Italian pharma EAN-13: 80 + 0 + 9-digit AIC + 1 check digit (13 digits)
+            if (ean13.startsWith("800")) {
+                candidates += ean13.substring(3, 12)
+            }
+            // Alternative Italian pharma encoding: 80 + 9-digit AIC + 0 + check
+            candidates += ean13.substring(2, 11)
+            return candidates.toList()
+        }
     }
 
     /**
@@ -31,10 +95,8 @@ class Gs1DataMatrixParser {
             return Gs1BarcodeData(rawContent = rawInput ?: "")
         }
 
-        // 1. Clean input: strip symbology identifiers like "]d2" if present
         val cleanedInput = cleanSymbologyPrefix(rawInput.trim())
 
-        // 2. Check if string is formatted with brackets like "(01)...(17)..."
         return if (cleanedInput.contains(BRACKETED_AI_REGEX)) {
             parseBracketedFormat(cleanedInput, rawInput)
         } else {
@@ -46,9 +108,6 @@ class Gs1DataMatrixParser {
         return input.replace(SYMBOLOGY_IDENTIFIER_REGEX, "")
     }
 
-    /**
-     * Parses bracketed AI strings, e.g. "(01)08012345678901(17)261231(10)LOT123(240)PD01R(716)000367045"
-     */
     private fun parseBracketedFormat(input: String, originalRaw: String): Gs1BarcodeData {
         var gtin: String? = null
         var expDate: LocalDate? = null
@@ -87,7 +146,7 @@ class Gs1DataMatrixParser {
     }
 
     /**
-     * Parses continuous GS1 stream containing fixed and variable length fields delimited by GS (ASCII 29).
+     * Parses a continuous GS1 stream using the formal AI length table.
      */
     private fun parseRawGs1Stream(input: String, originalRaw: String): Gs1BarcodeData {
         var gtin: String? = null
@@ -106,114 +165,43 @@ class Gs1DataMatrixParser {
                 continue
             }
 
-            val remaining = input.substring(index)
-
-            when {
-                // AI 716: AIC Code (9 digits fixed length)
-                remaining.startsWith("716") -> {
-                    val start = index + 3
-                    val end = (start + 9).coerceAtMost(length)
-                    if (start < length) {
-                        aic = input.substring(start, end)
-                    }
-                    index = end
+            val match = matchAiAt(input, index)
+            if (match == null) {
+                // Unknown AI: skip to next GS separator if present, otherwise stop parsing safely
+                // (never slide 1 char at a time into arbitrary digits of an unknown field)
+                val nextGs = input.indexOf(GS_CHAR, index)
+                if (nextGs != -1) {
+                    index = nextGs + 1
+                    continue
+                } else {
+                    break
                 }
+            }
 
-                // AI 240: Additional Product Identification (Manufacturer Catalog Code / REF)
-                remaining.startsWith("240") -> {
-                    val start = index + 3
-                    val nextGs = input.indexOf(GS_CHAR, start)
-                    val value = if (nextGs != -1) {
-                        input.substring(start, nextGs)
-                    } else {
-                        findVariableFieldValue(input, start, maxLen = 30)
-                    }
-                    manufacturerCode = value.take(30)
-                    index = start + value.length
-                    if (index < length && input[index] == GS_CHAR) {
-                        index++
-                    }
+            val valueStart = index + match.ai.length
+            if (match.isFixedLength) {
+                val valueEnd = (valueStart + match.maxLength).coerceAtMost(length)
+                val value = if (valueStart < length) input.substring(valueStart, valueEnd) else ""
+                when (match.ai) {
+                    "01" -> if (value.length == 14) gtin = value
+                    "17" -> if (value.length == 6) expDate = parseGs1Date(value)
+                    "716" -> if (value.length == 9) aic = value
                 }
-
-                // AI 241: Customer Part Number
-                remaining.startsWith("241") -> {
-                    val start = index + 3
-                    val nextGs = input.indexOf(GS_CHAR, start)
-                    val value = if (nextGs != -1) {
-                        input.substring(start, nextGs)
-                    } else {
-                        findVariableFieldValue(input, start, maxLen = 30)
-                    }
-                    if (manufacturerCode == null) {
-                        manufacturerCode = value.take(30)
-                    }
-                    index = start + value.length
-                    if (index < length && input[index] == GS_CHAR) {
-                        index++
-                    }
+                index = valueEnd
+            } else {
+                val nextGs = input.indexOf(GS_CHAR, valueStart)
+                val value = if (nextGs != -1) {
+                    input.substring(valueStart, nextGs).take(match.maxLength)
+                } else {
+                    findVariableFieldValue(input, valueStart, match.maxLength)
                 }
-
-                // AI 01: GTIN (14 digits fixed length)
-                remaining.startsWith("01") && (remaining.length >= 16 || remaining.length > 2) -> {
-                    val start = index + 2
-                    val end = (start + 14).coerceAtMost(length)
-                    if (start < length) {
-                        gtin = input.substring(start, end)
-                    }
-                    index = end
+                when (match.ai) {
+                    "10" -> lot = value
+                    "21" -> serial = value
+                    "240" -> manufacturerCode = value
+                    "241" -> if (manufacturerCode == null) manufacturerCode = value
                 }
-
-                // AI 17: Expiration Date (6 digits YYMMDD fixed length)
-                remaining.startsWith("17") && remaining.length >= 8 -> {
-                    val start = index + 2
-                    val end = (start + 6).coerceAtMost(length)
-                    if (start < length) {
-                        val dateStr = input.substring(start, end)
-                        expDate = parseGs1Date(dateStr)
-                    }
-                    index = end
-                }
-
-                // AI 10: Batch/Lot Number (Variable length up to 20 chars)
-                remaining.startsWith("10") -> {
-                    val start = index + 2
-                    val nextGs = input.indexOf(GS_CHAR, start)
-                    val value = if (nextGs != -1) {
-                        input.substring(start, nextGs)
-                    } else {
-                        findVariableFieldValue(input, start, maxLen = 20)
-                    }
-                    lot = value.take(20)
-                    index = start + value.length
-                    if (index < length && input[index] == GS_CHAR) {
-                        index++
-                    }
-                }
-
-                // AI 21: Serial Number (Variable length up to 20 chars)
-                remaining.startsWith("21") -> {
-                    val start = index + 2
-                    val nextGs = input.indexOf(GS_CHAR, start)
-                    val value = if (nextGs != -1) {
-                        input.substring(start, nextGs)
-                    } else {
-                        findVariableFieldValue(input, start, maxLen = 20)
-                    }
-                    serial = value.take(20)
-                    index = start + value.length
-                    if (index < length && input[index] == GS_CHAR) {
-                        index++
-                    }
-                }
-
-                else -> {
-                    val nextGs = input.indexOf(GS_CHAR, index)
-                    if (nextGs != -1) {
-                        index = nextGs + 1
-                    } else {
-                        index++
-                    }
-                }
+                index = if (nextGs != -1) nextGs + 1 else valueStart + value.length
             }
         }
 
@@ -226,6 +214,37 @@ class Gs1DataMatrixParser {
             gtin = gtin,
             manufacturerCode = manufacturerCode
         )
+    }
+
+    private data class AiSpec(val ai: String, val maxLength: Int, val isFixedLength: Boolean)
+
+    private fun matchAiAt(input: String, index: Int): AiSpec? {
+        val remaining = input.length - index
+        if (remaining < 2) return null
+
+        // Check 4-digit measurement AIs (310x..369x, fixed 6 digits)
+        if (remaining >= 4) {
+            val ai4 = input.substring(index, index + 4)
+            if (ai4.all { it.isDigit() } && ai4.substring(0, 2).toInt() in 31..36) {
+                return AiSpec(ai4, maxLength = 6, isFixedLength = true)
+            }
+        }
+
+        // Check 3-digit AIs first (e.g. 716, 240, 241, 410..417, 710..715)
+        if (remaining >= 3) {
+            val ai3 = input.substring(index, index + 3)
+            FIXED_LENGTH_3_AIS[ai3]?.let { return AiSpec(ai3, maxLength = it, isFixedLength = true) }
+            VARIABLE_LENGTH_AIS[ai3]?.let { return AiSpec(ai3, maxLength = it, isFixedLength = false) }
+        }
+
+        // Check 2-digit AIs (00, 01, 02, 10, 11..17, 20, 21, 22, 30, 37, 90..99)
+        val ai2 = input.substring(index, index + 2)
+        if (ai2 != "41") {
+            FIXED_LENGTH_AIS[ai2]?.let { return AiSpec(ai2, maxLength = it, isFixedLength = true) }
+        }
+        VARIABLE_LENGTH_AIS[ai2]?.let { return AiSpec(ai2, maxLength = it, isFixedLength = false) }
+
+        return null
     }
 
     private fun findVariableFieldValue(input: String, start: Int, maxLen: Int): String {

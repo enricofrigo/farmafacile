@@ -1,21 +1,36 @@
 package eu.frigo.farmafacile.presentation.screens.settings
 
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.frigo.farmafacile.domain.model.SyncProgress
-import eu.frigo.farmafacile.presentation.screens.lists.PrivacyConsentDialog
 import eu.frigo.farmafacile.presentation.theme.ExpiryWarningAmber
 import eu.frigo.farmafacile.presentation.theme.ExpiryWarningAmberContainer
+import eu.frigo.farmafacile.presentation.theme.ExpiryWarningAmberText
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -26,7 +41,27 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onNavigateBack: () -> Unit
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var hasNotificationPermission by remember {
+        mutableStateOf(isNotificationPermissionGranted(context))
+    }
+    var canScheduleExactAlarms by remember {
+        mutableStateOf(isExactAlarmPermissionGranted(context))
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotificationPermission = isNotificationPermissionGranted(context)
+                canScheduleExactAlarms = isExactAlarmPermissionGranted(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val dateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
         .withZone(ZoneId.systemDefault())
 
@@ -44,7 +79,7 @@ fun SettingsScreen(
                 title = { Text("Impostazioni", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Indietro")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -197,61 +232,63 @@ fun SettingsScreen(
                             )
                         }
                     }
-                }
-            }
 
-            HorizontalDivider()
-
-            // 4. Google Drive Sync & Privacy Section
-            Text("Condivisione Google Drive & Privacy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Consenso Condivisione Sanitaria", fontWeight = FontWeight.Bold)
-                            Text(
-                                "Consente la sincronizzazione delle liste farmaci su Google Drive.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = state.isSyncConsentGranted,
-                            onCheckedChange = { granted ->
-                                if (granted) {
-                                    viewModel.openPrivacyDialog()
-                                } else {
-                                    viewModel.setConsent(false)
+                    if (!hasNotificationPermission) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = ExpiryWarningAmberContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    "Notifiche disabilitate",
+                                    fontWeight = FontWeight.Bold,
+                                    color = ExpiryWarningAmberText
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    "Abilita il permesso notifiche nelle impostazioni di sistema per ricevere avvisi di scadenza e dosi.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ExpiryWarningAmberText
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                TextButton(onClick = { openNotificationSettings(context) }) {
+                                    Text("Apri Impostazioni Notifiche", color = ExpiryWarningAmberText, fontWeight = FontWeight.Bold)
                                 }
                             }
-                        )
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        "Risoluzione conflitti: strategia Last-Write-Wins sul singolo record in base al timestamp di ultima modifica.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
+                    if (!canScheduleExactAlarms) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = ExpiryWarningAmberContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    "Sveglie esatte non consentite",
+                                    fontWeight = FontWeight.Bold,
+                                    color = ExpiryWarningAmberText
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    "Senza questo permesso i promemoria delle dosi potrebbero subire ritardi in modalità risparmio energetico.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ExpiryWarningAmberText
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                TextButton(onClick = { openExactAlarmSettings(context) }) {
+                                    Text("Consenti Sveglie Esatte", color = ExpiryWarningAmberText, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-    }
-
-    if (state.showPrivacyDialog) {
-        PrivacyConsentDialog(
-            onConsentGranted = { viewModel.setConsent(true) },
-            onDismiss = { viewModel.closePrivacyDialog() }
-        )
     }
 
     // Success / Error Feedback Dialog
@@ -377,5 +414,47 @@ fun SyncProgressIndicator(
                 )
             }
         }
+    }
+}
+
+private fun isNotificationPermissionGranted(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
+}
+
+private fun isExactAlarmPermissionGranted(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarmManager.canScheduleExactAlarms()
+    } else {
+        true
+    }
+}
+
+private fun openNotificationSettings(context: Context) {
+    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+    } else {
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+        }
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+private fun openExactAlarmSettings(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+        }
+        runCatching { context.startActivity(intent) }
     }
 }

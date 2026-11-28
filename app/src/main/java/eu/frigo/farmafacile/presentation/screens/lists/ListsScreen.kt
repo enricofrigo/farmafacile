@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.frigo.farmafacile.domain.model.MedicineList
 import eu.frigo.farmafacile.domain.model.SyncProgress
 import eu.frigo.farmafacile.presentation.theme.*
@@ -27,7 +28,7 @@ fun ListsScreen(
     onNavigateToDosage: () -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -210,8 +211,7 @@ fun ListsScreen(
                         ListCard(
                             item = item,
                             onClick = { onListSelected(item.list.id) },
-                            onShare = { viewModel.onShareListClicked(item.list) },
-                            onDelete = { viewModel.deleteList(item.list.id) }
+                            onDelete = { viewModel.requestDeleteList(item.list) }
                         )
                     }
                 }
@@ -227,11 +227,39 @@ fun ListsScreen(
         )
     }
 
-    // Privacy Consent Dialog for Google Drive
-    if (state.showPrivacyConsentDialog) {
-        PrivacyConsentDialog(
-            onConsentGranted = { viewModel.onPrivacyConsentGranted() },
-            onDismiss = { viewModel.onPrivacyConsentDismissed() }
+    // Confirm Delete List Dialog
+    state.listPendingDeletion?.let { listToDelete ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissDeleteListDialog() },
+            icon = {
+                Icon(
+                    Icons.Default.DeleteForever,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = { Text("Eliminare la lista \"${listToDelete.name}\"?") },
+            text = {
+                Text(
+                    "Tutti i farmaci e i promemoria associati a questa lista verranno eliminati in modo definitivo."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.confirmDeleteList() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Elimina")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissDeleteListDialog() }) {
+                    Text("Annulla")
+                }
+            }
         )
     }
 
@@ -254,7 +282,6 @@ fun ListsScreen(
 fun ListCard(
     item: ListWithStats,
     onClick: () -> Unit,
-    onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
     Card(
@@ -278,21 +305,11 @@ fun ListCard(
             )
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = item.list.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (item.list.isShared) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        SuggestionChip(
-                            onClick = {},
-                            label = { Text("Drive", style = MaterialTheme.typography.labelSmall) },
-                            icon = { Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                        )
-                    }
-                }
+                Text(
+                    text = item.list.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
                 item.list.description?.let {
                     Text(
                         text = it,
@@ -325,8 +342,8 @@ fun ListCard(
                     }
                 }
             }
-            IconButton(onClick = onShare) {
-                Icon(Icons.Default.Share, contentDescription = "Condividi su Drive", tint = MaterialTheme.colorScheme.primary)
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = "Elimina lista", tint = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -367,34 +384,6 @@ fun CreateListDialog(
                 enabled = name.isNotBlank()
             ) {
                 Text("Crea")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Annulla")
-            }
-        }
-    )
-}
-
-@Composable
-fun PrivacyConsentDialog(
-    onConsentGranted: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-        title = { Text("Informativa Privacy e Condivisione") },
-        text = {
-            Text(
-                "Attivando la condivisione su Google Drive, i dati relativi ai farmaci e dispositivi medici posseduti in questa lista verranno salvati su Google Drive in un file JSON dedicato e saranno accessibili a chiunque abbia accesso alla cartella condivisa.\n\n" +
-                "Trattandosi di dati sanitari personali, ti chiediamo di confermare il tuo consenso esplicito prima di procedere."
-            )
-        },
-        confirmButton = {
-            Button(onClick = onConsentGranted) {
-                Text("Accetto e Condividi")
             }
         },
         dismissButton = {

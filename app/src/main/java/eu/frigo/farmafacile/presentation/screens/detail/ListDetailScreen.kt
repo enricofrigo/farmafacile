@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.frigo.farmafacile.core.utils.ExpiryUrgencyLevel
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.presentation.theme.*
@@ -33,24 +35,36 @@ fun ListDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToScanner: (String) -> Unit,
     onNavigateToAddManual: (String) -> Unit,
-    onNavigateToEdit: (listId: String, medicineId: String) -> Unit,
-    onNavigateToSyncLogs: (String) -> Unit
+    onNavigateToEdit: (listId: String, medicineId: String) -> Unit
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    var pendingExternalSearch by remember { mutableStateOf<LeafletResolution.ExternalSearchConfirmation?>(null) }
+
+    LaunchedEffect(state.recentlyDeletedMedicine) {
+        val deleted = state.recentlyDeletedMedicine ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = "${deleted.name} eliminato",
+            actionLabel = "Annulla",
+            withDismissAction = true,
+            duration = SnackbarDuration.Long
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoDeleteMedicine()
+        } else {
+            viewModel.clearRecentlyDeleted()
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Farmaci Posseduti", fontWeight = FontWeight.Bold) },
+                title = { Text(state.list?.name ?: "Farmaci Posseduti", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Indietro")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { onNavigateToSyncLogs(viewModel.listId) }) {
-                        Icon(Icons.Default.History, contentDescription = "Log Sincronizzazione")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -157,18 +171,56 @@ fun ListDetailScreen(
                         MedicineCard(
                             item = item,
                             onEdit = { onNavigateToEdit(viewModel.listId, item.medicine.id) },
-                            onDelete = { viewModel.deleteMedicine(item.medicine.id) },
+                            onDelete = { viewModel.deleteMedicine(item.medicine) },
                             onQuantityChange = { delta -> viewModel.updateQuantity(item.medicine, delta) },
                             onOpenLeaflet = {
-                                val url = viewModel.resolveLeafletUrl(item.medicine)
-                                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                runCatching { context.startActivity(browserIntent) }
+                                when (val res = viewModel.resolveLeaflet(item.medicine)) {
+                                    is LeafletResolution.DirectHttps -> {
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.url))) }
+                                    }
+                                    is LeafletResolution.AifaPortal -> {
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.url))) }
+                                    }
+                                    is LeafletResolution.ExternalSearchConfirmation -> {
+                                        pendingExternalSearch = res
+                                    }
+                                }
                             }
                         )
                     }
                 }
             }
         }
+    }
+
+    pendingExternalSearch?.let { confirmation ->
+        AlertDialog(
+            onDismissRequest = { pendingExternalSearch = null },
+            title = { Text("Ricerca esterna") },
+            text = {
+                Text(
+                    "Non è disponibile un link diretto AIFA per \"${confirmation.medicineName}\". " +
+                        "Vuoi cercarne il foglio illustrativo su un motore di ricerca esterno? " +
+                        "Il nome del prodotto verrà inviato al motore di ricerca."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val url = confirmation.url
+                        pendingExternalSearch = null
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    }
+                ) {
+                    Text("Cerca")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingExternalSearch = null }) {
+                    Text("Annulla")
+                }
+            }
+        )
     }
 }
 
@@ -182,21 +234,36 @@ fun MedicineCard(
 ) {
     val medicine = item.medicine
     val status = item.expiryStatus
+    val isOutOfStock = medicine.quantity == 0
 
-    val (badgeBgColor, badgeTextColor, badgeLabel) = when (status.level) {
-        ExpiryUrgencyLevel.EXPIRED -> Triple(ExpiryExpiredRedContainer, ExpiryExpiredRed, "SCADUTO")
-        ExpiryUrgencyLevel.CRITICAL -> Triple(ExpiryExpiredRedContainer, ExpiryCriticalRed, "Scade tra ${status.daysRemaining} gg")
-        ExpiryUrgencyLevel.WARNING -> Triple(ExpiryWarningAmberContainer, ExpiryWarningAmber, "Scade tra ${status.daysRemaining} gg")
-        ExpiryUrgencyLevel.GOOD -> Triple(ExpiryGoodGreenContainer, ExpiryGoodGreen, "Scade: ${medicine.expiryDate ?: "N/D"}")
-        ExpiryUrgencyLevel.UNKNOWN -> Triple(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, "Scadenza non impostata")
+    val (badgeBgColor, badgeTextColor, badgeLabel) = if (isOutOfStock) {
+        Triple(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            "TERMINATO"
+        )
+    } else {
+        when (status.level) {
+            ExpiryUrgencyLevel.EXPIRED -> Triple(ExpiryExpiredRedContainer, ExpiryExpiredRed, "SCADUTO")
+            ExpiryUrgencyLevel.CRITICAL -> Triple(ExpiryExpiredRedContainer, ExpiryCriticalRed, "Scade tra ${status.daysRemaining} gg")
+            ExpiryUrgencyLevel.WARNING -> Triple(ExpiryWarningAmberContainer, ExpiryWarningAmber, "Scade tra ${status.daysRemaining} gg")
+            ExpiryUrgencyLevel.GOOD -> Triple(ExpiryGoodGreenContainer, ExpiryGoodGreen, "Scade: ${medicine.expiryDate ?: "N/D"}")
+            ExpiryUrgencyLevel.UNKNOWN -> Triple(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, "Scadenza non impostata")
+        }
     }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onEdit() },
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isOutOfStock) 0.dp else 2.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isOutOfStock) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        )
     ) {
         Column(
             modifier = Modifier
@@ -282,7 +349,7 @@ fun MedicineCard(
                 }
             }
 
-            Divider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
             // Action Row (Leaflet, Quantity stepper, Delete)
             Row(
@@ -308,6 +375,7 @@ fun MedicineCard(
                 ) {
                     IconButton(
                         onClick = { onQuantityChange(-1) },
+                        enabled = medicine.quantity > 0,
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(Icons.Default.Remove, contentDescription = "Diminuisci")

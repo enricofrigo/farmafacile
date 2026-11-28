@@ -9,5 +9,5 @@ interface UserMedicineRepository {
     suspend fun getMedicineById(id: String): UserMedicine?
     suspend fun insertOrUpdateMedicine(medicine: UserMedicine)
     suspend fun softDeleteMedicine(id: String)
-    suspend fun hardDeleteMedicine(id: String)
+    suspend fun restoreMedicine(id: String)
 }

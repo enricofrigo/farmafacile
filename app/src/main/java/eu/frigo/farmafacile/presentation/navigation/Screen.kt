@@ -28,7 +28,4 @@ sealed class Screen(val route: String) {
     }
     data object Dosage : Screen("dosage")
     data object Settings : Screen("settings")
-    data object SyncLogs : Screen("sync_logs/{listId}") {
-        fun createRoute(listId: String) = "sync_logs/$listId"
-    }
 }

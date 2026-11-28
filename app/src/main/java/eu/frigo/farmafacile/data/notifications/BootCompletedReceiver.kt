@@ -5,11 +5,9 @@ import android.content.Context
 import android.content.Intent
 import dagger.hilt.android.AndroidEntryPoint
 import eu.frigo.farmafacile.di.IoDispatcher
-import eu.frigo.farmafacile.domain.repository.MedicineListRepository
-import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
+import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -17,13 +15,7 @@ import javax.inject.Inject
 class BootCompletedReceiver : BroadcastReceiver() {
 
     @Inject
-    lateinit var userMedicineRepository: UserMedicineRepository
-
-    @Inject
-    lateinit var listRepository: MedicineListRepository
-
-    @Inject
-    lateinit var alarmScheduler: AlarmScheduler
+    lateinit var reminderScheduler: ReminderScheduler
 
     @Inject
     @IoDispatcher
@@ -39,16 +31,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
             val pendingResult = goAsync()
             CoroutineScope(ioDispatcher).launch {
                 try {
-                    val allMedicines = userMedicineRepository.getAllActiveMedicines().first()
-                    val allLists = listRepository.getAllLists().first().associateBy { it.id }
-
-                    for (med in allMedicines) {
-                        val listName = allLists[med.listId]?.name ?: "Lista"
-                        // Reschedule expiry reminders
-                        alarmScheduler.scheduleExpiryReminders(med, listName)
-                        // Reschedule daily dosage alarms
-                        alarmScheduler.scheduleDosageReminders(med)
-                    }
+                    reminderScheduler.reconcileAll()
                 } finally {
                     pendingResult.finish()
                 }

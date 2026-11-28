@@ -116,4 +116,36 @@ class Gs1DataMatrixParserTest {
         val nullResult = parser.parse(null)
         assertNull(nullResult.aic)
     }
+
+    @Test
+    fun testAuxiliaryFixedAi11ProductionDateDoesNotCorruptLotOrExpiry() {
+        // AI 01 (GTIN) + AI 11 (Production Date 260110, ends in "10"!) + AI 17 (Expiry 280531) + AI 10 (Lot REAL_LOT)
+        val raw = "0108012345678901112601101728053110REAL_LOT"
+        val result = parser.parse(raw)
+
+        assertEquals("08012345678901", result.gtin)
+        assertEquals(LocalDate.of(2028, 5, 31), result.expirationDate)
+        assertEquals("REAL_LOT", result.lotNumber)
+    }
+
+    @Test
+    fun testAuxiliaryVariableAi30AndAi91SkippedCleanlyWithGs() {
+        // AI 01 + AI 30 (count = 10) + GS + AI 91 (internal = 17250101) + GS + AI 17 (expiry) + AI 10 (lot)
+        val raw = "01080012345678903010\u001D9117250101\u001D1729123110LOT77"
+        val result = parser.parse(raw)
+
+        assertEquals("08001234567890", result.gtin)
+        assertEquals(LocalDate.of(2029, 12, 31), result.expirationDate)
+        assertEquals("LOT77", result.lotNumber)
+    }
+
+    @Test
+    fun testExtractItalianAicCandidatesFromGtin() {
+        // Standard Italian pharma GTIN-14: 0 + 800 + 00367045? Wait: 0800 + 9-digit AIC + check
+        val candidates = Gs1DataMatrixParser.extractItalianAicCandidatesFromGtin("08000003670452")
+        assertTrue(candidates.contains("000367045"))
+
+        // Non-Italian GTIN (prefix 40) returns empty
+        assertTrue(Gs1DataMatrixParser.extractItalianAicCandidatesFromGtin("04012345678901").isEmpty())
+    }
 }

@@ -1,6 +1,7 @@
 package eu.frigo.farmafacile.data.repository
 
 import eu.frigo.farmafacile.data.local.aifa.AifaMedicineDao
+import eu.frigo.farmafacile.data.local.aifa.AifaMedicineStagingEntity
 import eu.frigo.farmafacile.data.local.aifa.CatalogMetadataDao
 import eu.frigo.farmafacile.data.local.aifa.CatalogMetadataEntity
 import eu.frigo.farmafacile.data.remote.aifa.AifaCsvStreamingParser
@@ -62,12 +63,13 @@ class AifaCatalogRepositoryImpl @Inject constructor(
                     onProgress?.invoke(SyncProgress.Downloading(downloaded, total))
                 }
 
-                // Step 2: Database loading stage with live record count progress
-                BufferedInputStream(FileInputStream(downloadedFile), 65536).use { inputStream ->
-                    aifaMedicineDao.clearCatalog()
+                // Step 2: Stream into staging table (live catalog remains untouched during import)
+                val previousCount = aifaMedicineDao.countSync()
+                aifaMedicineDao.clearStaging()
 
+                BufferedInputStream(FileInputStream(downloadedFile), 65536).use { inputStream ->
                     totalImported = csvParser.parseStream(inputStream) { batch, runningTotal ->
-                        aifaMedicineDao.insertBatch(batch)
+                        aifaMedicineDao.insertStagingBatch(batch.map(AifaMedicineStagingEntity::fromLive))
                         onProgress?.invoke(
                             SyncProgress.Importing(
                                 importedCount = runningTotal,
@@ -75,15 +77,27 @@ class AifaCatalogRepositoryImpl @Inject constructor(
                             )
                         )
                     }
-
-                    catalogMetadataDao.setMetadata(
-                        CatalogMetadataEntity(
-                            key = METADATA_KEY_LAST_UPDATED,
-                            timestamp = System.currentTimeMillis(),
-                            count = totalImported
-                        )
-                    )
                 }
+
+                // Step 3: Validate safety threshold (>= 80% of previous catalog) before atomic swap
+                CatalogImportValidator.validateImportedCount(
+                    catalogName = "AIFA",
+                    importedCount = totalImported,
+                    previousCount = previousCount
+                )
+
+                // Step 4: Atomically swap staging -> live and update metadata
+                aifaMedicineDao.swapStagingToLive()
+                catalogMetadataDao.setMetadata(
+                    CatalogMetadataEntity(
+                        key = METADATA_KEY_LAST_UPDATED,
+                        timestamp = System.currentTimeMillis(),
+                        count = totalImported
+                    )
+                )
+            } catch (e: Exception) {
+                runCatching { aifaMedicineDao.clearStaging() }
+                throw e
             } finally {
                 downloadedFile?.delete()
             }

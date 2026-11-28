@@ -18,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -41,7 +43,7 @@ fun ScannerScreen(
     viewModel: ScannerViewModel,
     onNavigateBack: () -> Unit
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -75,7 +77,7 @@ fun ScannerScreen(
                 title = { Text("Scansione DataMatrix GS1", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Indietro")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -133,7 +135,9 @@ fun ScannerScreen(
                                     imageAnalysis
                                 )
                             } catch (e: Exception) {
-                                // Camera binding failed
+                                viewModel.onCameraError(
+                                    "Impossibile avviare la fotocamera: ${e.localizedMessage ?: "errore sconosciuto"}"
+                                )
                             }
                         }, ContextCompat.getMainExecutor(ctx))
 
@@ -208,6 +212,19 @@ fun ScannerScreen(
                     onNotesChange = { viewModel.onNotesChanged(it) },
                     onConfirm = { viewModel.saveMedicine() },
                     onDismiss = { viewModel.resumeScanning() }
+                )
+            }
+
+            state.errorMessage?.let { error ->
+                AlertDialog(
+                    onDismissRequest = { viewModel.clearError() },
+                    title = { Text("Attenzione") },
+                    text = { Text(error) },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.clearError() }) {
+                            Text("OK")
+                        }
+                    }
                 )
             }
         }

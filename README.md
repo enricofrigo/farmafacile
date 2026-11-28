@@ -1,108 +1,71 @@
-# FarmaFacile (MedTrack) - Gestione Domestica Farmaci & Dispositivi Medici
+# FarmaFacile (MedTrack) — Gestione Domestica Farmaci & Dispositivi Medici
 
-Applicazione Android nativa scritta in **Kotlin**, progettata per la gestione domestica dei farmaci e dei dispositivi medici tramite scansione di codici **GS1 DataMatrix**, consultazione dei **fogli illustrativi (bugiardini)**, gestione delle **scadenze** e delle **dosi giornaliere**, replica locale offline del catalogo pubblico **AIFA** e dell'elenco **Dispositivi Medici del Ministero della Salute (RDM)** e sincronizzazione selettiva delle liste su **Google Drive** con risoluzione conflitti **Last-Write-Wins (LWW)**.
+Applicazione Android nativa scritta in **Kotlin** (100% locale e privacy-first, pronta per **F-Droid**), progettata per la gestione domestica di farmaci e dispositivi medici tramite scansione di codici **GS1 DataMatrix**, consultazione sicura dei **fogli illustrativi (bugiardini)**, promemoria affidabili di **scadenze** e **dosi giornaliere** e replica locale offline dei cataloghi pubblici **AIFA** e **Dispositivi Medici del Ministero della Salute (RDM)**.
 
-Package ID: `eu.frigo.farmafacile`
+Package ID: `eu.frigo.farmafacile` · Licenza: **GPL-3.0**
 
 ---
 
-## 📱 Funzionalità Principali
+## Funzionalità Principali
 
 1. **Scansione GS1 DataMatrix (Farmaci & Dispositivi Medici)**:
-   - Lettura istantanea tramite CameraX e Google ML Kit Barcode Scanning.
-   - Parser generico GS1 conforme agli standard GS1 Healthcare / UDI.
-   - Estrazione di AIC (AI 716, 9 cifre), GTIN / EAN (AI 01), Data di Scadenza (AI 17), Lotto (AI 10) e Seriale (AI 21).
+   - Due flavor di distribuzione:
+     - **`foss` (F-Droid Ready)**: motore scanner 100% open source basato su **ZXing** (`:integration:zxing`, Apache 2.0, zero dipendenze Google proprietarie).
+     - **`gplay`**: motore scanner basato su **ML Kit Barcode Scanning** (`:integration:mlkit`).
+   - Parser GS1 conforme agli standard GS1 Healthcare / UDI con tabella formale degli AI a lunghezza fissa e variabile (`01` GTIN, `17` Scadenza, `10` Lotto, `21` Seriale, `716` AIC, `240`/`241` REF/Codice Fabbricante).
    - **Ricerca a cascata**:
-     1. Catalogo Farmaci AIFA (per codice AIC 9 cifre).
-     2. Catalogo Dispositivi Medici Ministero della Salute (per Codice Catalogo Fabbricante / REF, numero RDM o GTIN).
+     1. Catalogo Farmaci AIFA (per codice AIC 9 cifre o fallback GTIN italiano).
+     2. Catalogo Dispositivi Medici RDM (match esatto su REF/Codice Fabbricante, GTIN o numero RDM).
      3. Fallback inserimento manuale assistito con pre-compilazione di lotto, seriale e data di scadenza.
 
-2. **Gestione Liste Prodotti**:
-   - Supporto a liste multiple personalizzate (es. *Casa*, *Viaggio*, *Armadietto Studio*).
-   - Badge visivi colorati per l'urgenza di scadenza:
-     - 🔴 **Rosso**: Scaduto o in scadenza entro 30 giorni.
-     - 🟡 **Giallo/Arancio**: In scadenza tra 30 e 90 giorni.
-     - 🟢 **Verde**: Scadenza superiore a 90 giorni.
-   - Pulsante dedicato **Bugiardino** per visualizzare direttamente il foglio illustrativo PDF ufficiale (farmaci AIFA).
+2. **Gestione Liste Prodotti (100% Locale)**:
+   - Liste multiple personalizzate (es. *Casa*, *Viaggio*, *Armadietto Studio*) con conferma esplicita prima dell'eliminazione.
+   - Protezione eliminazione farmaci con snackbar **"Annulla"** e stato **"TERMINATO"** a quantità `0` (senza perdere il prodotto né la sua posologia).
+   - Badge visivi per l'urgenza di scadenza (scaduto / <30gg, 30–90gg, >90gg) e apertura sicura (`https`) del **Bugiardino** (con conferma prima di eventuali ricerche esterne).
 
 3. **Promemoria & Gestione Dosi**:
-   - Notifiche locali per scadenze imminenti (anticipo configurabile: 30, 15 o 7 giorni).
-   - Notifiche ricorrenti per l'assunzione delle dosi giornaliere con orari multipli (es. 08:00, 13:00, 20:00).
-   - Azioni rapide direttamente dalla notifica: pulsanti **Assunto** e **Salta** che aggiornano il registro storico delle assunzioni senza aprire l'app.
-   - Rischedulazione automatica di tutti gli allarmi al riavvio del dispositivo (`BOOT_COMPLETED`).
+   - **Riconciliazione centrale (`ReminderCoordinator`)**: allinea automaticamente tutti gli allarmi con il database all'avvio, dopo ogni modifica/eliminazione, al riavvio (`BOOT_COMPLETED`) e tramite worker giornaliero (`ReminderReconcileWorker`).
+   - Notifiche di scadenza con anticipo configurabile (7, 15 o 30 giorni) e notifiche ricorrenti giornaliere per le dosi con azioni rapide **Assunto** / **Salta**.
+   - Privacy sulla schermata di blocco (`VISIBILITY_PRIVATE` con versione pubblica generica) e guida esplicita ai permessi notifiche / sveglie esatte in Impostazioni.
 
-4. **Architettura Resiliente di Download & Parsing Streaming**:
-   - **Disaccoppiamento Rete/Database**: il download ad alta velocità su file temporaneo (`cacheDir`) è separato dalla fase di decompressione e inserimento a database. Questo impedisce il *zero-window buffer overflow* e i *connection reset by peer* causati da socket TCP rallentati.
-   - **Auto-Resume con HTTP Range (`Accept-Ranges: bytes`)**: in caso di disconnessione o caduta di rete durante il download (~56MB ZIP o ~82MB CSV), il client riprende automaticamente dallo specifico byte di interruzione (`Range: bytes=N-`) con retry esponenziale fino a 5 tentativi.
-   - **Batch Transazionali Room**: inserimento a blocchi (1.000 - 2.000 record) per prevenire `OutOfMemoryError`. Pulizia automatica dei file temporanei a fine importazione.
+4. **Download Resiliente & Importazione Atomica dei Cataloghi**:
+   - Download su file `.part` cancellabile con `Range` + `If-Range`, validazione anti-HTML/magic-bytes ZIP e fail-fast su errori HTTP 4xx.
+   - Importazione in streaming in **tabelle di staging** con validazione di sicurezza (soglia minima 80% rispetto al catalogo precedente) e swap atomico in `@Transaction` Room.
 
-5. **Condivisione Liste via Google Drive (Last-Write-Wins)**:
-   - Autenticazione Google con scope ristretto `drive.file` (nessun accesso all'intero Drive dell'utente).
-   - Esportazione e condivisione di singoli file JSON (`list_{listId}.json`) contenenti **esclusivamente** i prodotti posseduti di quella lista (mai i cataloghi pubblici completi).
-   - Algoritmo di risoluzione conflitti **Last-Write-Wins (LWW)** a livello di singolo record basato su `updatedAt`.
-   - Gestione delle cancellazioni tramite tombstones logici (`isDeleted = true`).
-   - Registro storico dei conflitti e aggiornamenti (`sync_logs`), consultabile in qualsiasi momento.
-   - Informativa e consenso privacy esplicito prima di abilitare la sincronizzazione di dati sanitari personali su cloud.
+5. **Privacy**:
+   - Tutti i dati personali restano esclusivamente sul dispositivo (`android:allowBackup="false"`, nessuna sincronizzazione cloud attiva, nessun tracker).
 
 ---
 
-## 🏛️ Scelte Architetturali
-
-Il progetto adotta la **Clean Architecture** abbinata al pattern **MVVM (Model-View-ViewModel)** e **Jetpack Compose (Material 3)**.
+## Architettura Multi-Modulo
 
 ```
-eu.frigo.farmafacile
-├── core
-│   ├── gs1               # Parser GS1 puro Kotlin (zero dipendenze Android)
-│   └── utils             # Calcolo urgenza scadenze ed estensioni
-├── domain
-│   ├── model             # Modelli di dominio (UserMedicine, AifaMedicine, MedicalDevice, MedicineList, DoseLog, SyncLog)
-│   ├── repository        # Interfacce di repository
-│   └── usecase           # Logica di business pura (SyncConflictResolver, ParseGs1Barcode, ecc.)
-├── data
-│   ├── local             # Room Database (AifaCatalogDatabase e MedTrackUserDatabase), DAO ed entità
-│   ├── remote            # ResilientFileDownloader, download AIFA e Dispositivi Medici
-│   ├── repository        # Implementazioni concrete delle repository
-│   ├── worker            # WorkManager CoroutineWorker per sync periodico
-│   └── notifications     # NotificationHelper, AlarmScheduler e BroadcastReceiver
-├── di                    # Moduli Hilt (AppModule, DatabaseModule, NetworkModule, RepositoryModule)
-└── presentation
-    ├── navigation        # NavGraph e rotte Compose
-    ├── theme             # Colori, tipografia e tema Material 3
-    ├── screens
-    │   ├── lists         # Schermata principale liste
-    │   ├── detail        # Dettaglio lista e inventario farmaci/dispositivi
-    │   ├── scanner       # Scansione CameraX + ML Kit con auto-lookup a cascata
-    │   ├── addedit       # Form inserimento/modifica e posologia
-    │   ├── dosage        # Tracker dosi giornaliere
-    │   ├── settings      # Stato cataloghi AIFA/Dispositivi e impostazioni
-    │   └── sync          # Log di sincronizzazione e conflitti
-    └── MainActivity.kt
+FarmaFacile
+├── :core:model           # Dominio puro JVM (parser GS1, modelli, interfacce repository/scheduler, formatter)
+├── :core:scanner         # Astrazione CameraX BarcodeFrameAnalyzer
+├── :integration:zxing    # Implementazione FOSS (Apache 2.0) usata dal flavor `foss`
+├── :integration:mlkit    # Implementazione ML Kit usata dal flavor `gplay`
+└── :app                  # Compose Material 3, MVVM, Hilt, Room (2 DB separati), WorkManager, Notifiche
 ```
 
-### 💡 Motivazione: 2 Database Room Separati
-
-1. **`AifaCatalogDatabase` (`aifa_catalog.db`)**:
-   - Contiene la tabella `aifa_medicines` (~150.000 righe) e la tabella `medical_devices` (~1,7M righe registrate a repertorio).
-   - È un database di sola lettura ad uso catalogo.
-   - Può essere cancellato, rigenerato o ricostruito in streaming senza alcun rischio di lock o corruzione sui dati personali dell'utente.
-2. **`MedTrackUserDatabase` (`medtrack_user.db`)**:
-   - Contiene `medicine_lists`, `user_medicines`, `dose_logs` e `sync_logs`.
-   - È un database leggero, compatto (< 1 MB), ad altissima velocità di lettura/scrittura.
-   - Consente backup rapidi, export JSON per Google Drive e migrazioni Room indipendenti dal rilascio di nuovi dataset governativi.
+### 2 Database Room Separati
+1. **`AifaCatalogDatabase` (`aifa_catalog.db`, v3)**: cataloghi pubblici AIFA (~150k righe) e Dispositivi Medici (~1,7M righe) con tabelle di staging atomiche e migrazioni esplicite.
+2. **`MedTrackUserDatabase` (`medtrack_user.db`, v2)**: dati personali dell'utente (`medicine_lists`, `user_medicines`, `dose_logs` con indice univoco ISO), leggero e completamente separato dai cataloghi pubblici.
 
 ---
 
-## 🛠️ Requisiti di Compilazione ed Esecuzione
+## Requisiti e Comandi di Build
 
-- **JDK**: Java 17 o Java 21 (Temurin / OpenJDK).
+- **JDK**: Java 17 (o compatibile per Gradle 8.13).
 - **Android SDK**: `compileSdk 35`, `minSdk 26`, `targetSdk 35`.
-- **Gradle**: 8.13 (incluso tramite `gradlew`).
 - **Comandi principali**:
   ```bash
-  # Esecuzione della suite completa di test unitari
-  ./gradlew testDebugUnitTest --info
+  # Test unitari su tutti i moduli e flavor
+  ./gradlew :core:model:test :integration:zxing:testDebugUnitTest :app:testFossDebugUnitTest :app:testGplayDebugUnitTest
 
-  # Compilazione dell'APK di debug
-  ./gradlew assembleDebug
+  # Lint sul flavor FOSS
+  ./gradlew :app:lintFossDebug
+
+  # Build Release con R8 (FOSS per F-Droid / GPlay)
+  ./gradlew :app:assembleFossRelease :app:assembleGplayRelease
   ```

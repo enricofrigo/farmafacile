@@ -38,7 +38,7 @@ class SettingsRepositoryImpl @Inject constructor(
     companion object {
         private const val DEFAULT_EXPIRY_DAYS = 30
         private val KEY_EXPIRY_DAYS = intPreferencesKey("key_expiry_reminder_days")
-        private val KEY_SYNC_CONSENT = booleanPreferencesKey("key_sync_consent_granted")
+        private val KEY_DEFAULT_LIST_INITIALIZED = booleanPreferencesKey("key_default_list_initialized")
     }
 
     override fun getExpiryReminderDays(): Flow<Int> = dataStore.data
@@ -53,15 +53,15 @@ class SettingsRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun isSyncConsentGranted(): Flow<Boolean> = dataStore.data
+    override fun hasInitializedDefaultList(): Flow<Boolean> = dataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
-        .map { prefs -> prefs[KEY_SYNC_CONSENT] ?: false }
+        .map { prefs -> prefs[KEY_DEFAULT_LIST_INITIALIZED] ?: false }
 
-    override suspend fun setSyncConsentGranted(granted: Boolean) {
+    override suspend fun setDefaultListInitialized(initialized: Boolean) {
         dataStore.edit { prefs ->
-            prefs[KEY_SYNC_CONSENT] = granted
+            prefs[KEY_DEFAULT_LIST_INITIALIZED] = initialized
         }
     }
 }

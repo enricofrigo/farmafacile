@@ -37,6 +37,22 @@ android {
         }
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("foss") {
+            dimension = "distribution"
+        }
+        create("gplay") {
+            dimension = "distribution"
+        }
+    }
+
+    // Disable Google Play's encrypted dependency metadata block for F-Droid & reproducible builds
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -69,7 +85,8 @@ ksp {
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:scanner"))
-    implementation(project(":integration:mlkit"))
+    "fossImplementation"(project(":integration:zxing"))
+    "gplayImplementation"(project(":integration:mlkit"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
@@ -121,13 +138,6 @@ dependencies {
     // Coroutines
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.coroutines.play.services)
-
-    // Auth & Identity
-    implementation(libs.play.services.auth)
-    implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
-    implementation(libs.googleid)
 
     // Testing
     testImplementation(libs.junit)

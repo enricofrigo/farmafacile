@@ -2,12 +2,14 @@ package eu.frigo.farmafacile.data.remote.aifa
 
 import eu.frigo.farmafacile.data.local.aifa.AifaMedicineEntity
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 
 /**
  * High-performance streaming parser for AIFA CSV files (e.g., confezioni_fornitura.csv ~82MB).
+ * Supports RFC 4180 multi-line quoted fields and validates mandatory column headers strictly.
  */
 class AifaCsvStreamingParser {
 
@@ -30,26 +32,32 @@ class AifaCsvStreamingParser {
         var totalCount = 0
         val currentBatch = ArrayList<AifaMedicineEntity>(BATCH_SIZE)
 
-        val headerLine = reader.readLine() ?: return 0
-        val headers = parseCsvLine(headerLine)
-        val headerMap = headers.mapIndexed { index, name -> name.trim().uppercase() to index }.toMap()
+        val headerRecord = readCsvRecord(reader)
+            ?: throw IOException("File CSV AIFA vuoto: intestazione mancante")
+        val headers = parseCsvLine(headerRecord)
+        val headerMap = headers.mapIndexed { index, name ->
+            name.trim().trimStart('\uFEFF').uppercase() to index
+        }.toMap()
 
-        val aicIndex = headerMap["CODICE_AIC"] ?: 0
-        val denominazioneIndex = headerMap["DENOMINAZIONE"] ?: 3
-        val descrizioneIndex = headerMap["DESCRIZIONE"] ?: 4
-        val dittaIndex = headerMap["RAGIONE_SOCIALE"] ?: 6
-        val statoIndex = headerMap["STATO_AMMINISTRATIVO"] ?: 7
-        val formaIndex = headerMap["FORMA"] ?: 9
-        val atcIndex = headerMap["CODICE_ATC"] ?: 10
-        val paIndex = headerMap["PA_ASSOCIATI"] ?: 11
-        val fornituraIndex = headerMap["FORNITURA"] ?: 12
-        val fiIndex = headerMap["LINK_FI"] ?: 13
-        val rcpIndex = headerMap["LINK_RCP"] ?: 14
+        val aicIndex = headerMap["CODICE_AIC"]
+            ?: throw IOException("Intestazione CSV AIFA non valida: colonna CODICE_AIC mancante")
+        val denominazioneIndex = headerMap["DENOMINAZIONE"]
+            ?: throw IOException("Intestazione CSV AIFA non valida: colonna DENOMINAZIONE mancante")
 
-        var line: String? = reader.readLine()
-        while (line != null) {
-            if (line.isNotBlank()) {
-                val tokens = parseCsvLine(line)
+        val descrizioneIndex = headerMap["DESCRIZIONE"]
+        val dittaIndex = headerMap["RAGIONE_SOCIALE"]
+        val statoIndex = headerMap["STATO_AMMINISTRATIVO"]
+        val formaIndex = headerMap["FORMA"]
+        val atcIndex = headerMap["CODICE_ATC"]
+        val paIndex = headerMap["PA_ASSOCIATI"]
+        val fornituraIndex = headerMap["FORNITURA"]
+        val fiIndex = headerMap["LINK_FI"]
+        val rcpIndex = headerMap["LINK_RCP"]
+
+        var record: String? = readCsvRecord(reader)
+        while (record != null) {
+            if (record.isNotBlank()) {
+                val tokens = parseCsvLine(record)
                 if (tokens.size > aicIndex) {
                     val rawAic = tokens.getOrNull(aicIndex)?.trim() ?: ""
                     val normalizedAic = normalizeAic(rawAic)
@@ -58,15 +66,15 @@ class AifaCsvStreamingParser {
                         val entity = AifaMedicineEntity(
                             aic = normalizedAic,
                             denominazione = tokens.getOrNull(denominazioneIndex)?.trim() ?: "",
-                            descrizione = tokens.getOrNull(descrizioneIndex)?.trim() ?: "",
-                            principioAttivo = tokens.getOrNull(paIndex)?.trim()?.takeIf { it.isNotBlank() },
-                            ditta = tokens.getOrNull(dittaIndex)?.trim()?.takeIf { it.isNotBlank() },
-                            forma = tokens.getOrNull(formaIndex)?.trim()?.takeIf { it.isNotBlank() },
-                            codiceAtc = tokens.getOrNull(atcIndex)?.trim()?.takeIf { it.isNotBlank() },
-                            linkBugiardino = tokens.getOrNull(fiIndex)?.trim()?.takeIf { it.isNotBlank() },
-                            linkRcp = tokens.getOrNull(rcpIndex)?.trim()?.takeIf { it.isNotBlank() },
-                            statoAmministrativo = tokens.getOrNull(statoIndex)?.trim()?.takeIf { it.isNotBlank() },
-                            fornitura = tokens.getOrNull(fornituraIndex)?.trim()?.takeIf { it.isNotBlank() }
+                            descrizione = descrizioneIndex?.let { tokens.getOrNull(it)?.trim() } ?: "",
+                            principioAttivo = paIndex?.let { tokens.getOrNull(it)?.trim()?.takeIf(String::isNotBlank) },
+                            ditta = dittaIndex?.let { tokens.getOrNull(it)?.trim()?.takeIf(String::isNotBlank) },
+                            forma = formaIndex?.let { tokens.getOrNull(it)?.trim()?.takeIf(String::isNotBlank) },
+                            codiceAtc = atcIndex?.let { tokens.getOrNull(it)?.trim()?.takeIf(String::isNotBlank) },
+                            linkBugiardino = fiIndex?.let { tokens.getOrNull(it)?.trim()?.takeIf(String::isNotBlank) },
+                            linkRcp = rcpIndex?.let { tokens.getOrNull(it)?.trim()?.takeIf(String::isNotBlank) },
+                            statoAmministrativo = statoIndex?.let { tokens.getOrNull(it)?.trim()?.takeIf(String::isNotBlank) },
+                            fornitura = fornituraIndex?.let { tokens.getOrNull(it)?.trim()?.takeIf(String::isNotBlank) }
                         )
 
                         currentBatch.add(entity)
@@ -79,7 +87,7 @@ class AifaCsvStreamingParser {
                     }
                 }
             }
-            line = reader.readLine()
+            record = readCsvRecord(reader)
         }
 
         if (currentBatch.isNotEmpty()) {
@@ -88,6 +96,40 @@ class AifaCsvStreamingParser {
         }
 
         return totalCount
+    }
+
+    /**
+     * Reads a complete RFC 4180 CSV record, accumulating continuation lines when a quoted field
+     * contains embedded newlines.
+     */
+    private fun readCsvRecord(reader: BufferedReader): String? {
+        val firstLine = reader.readLine() ?: return null
+        if (!hasUnclosedQuotes(firstLine)) return firstLine
+
+        val recordBuilder = StringBuilder(firstLine)
+        var inQuotes = true
+        while (inQuotes) {
+            val nextLine = reader.readLine() ?: break
+            recordBuilder.append('\n').append(nextLine)
+            inQuotes = hasUnclosedQuotes(recordBuilder)
+        }
+        return recordBuilder.toString()
+    }
+
+    private fun hasUnclosedQuotes(text: CharSequence): Boolean {
+        var inQuotes = false
+        var i = 0
+        while (i < text.length) {
+            if (text[i] == '"') {
+                if (inQuotes && i + 1 < text.length && text[i + 1] == '"') {
+                    i++ // skip escaped double quote
+                } else {
+                    inQuotes = !inQuotes
+                }
+            }
+            i++
+        }
+        return inQuotes
     }
 
     fun parseCsvLine(line: String): List<String> {

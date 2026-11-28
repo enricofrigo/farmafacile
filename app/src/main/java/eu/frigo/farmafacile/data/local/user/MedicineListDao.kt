@@ -1,9 +1,8 @@
 package eu.frigo.farmafacile.data.local.user
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -15,7 +14,7 @@ interface MedicineListDao {
     @Query("SELECT * FROM medicine_lists WHERE id = :id LIMIT 1")
     suspend fun getListById(id: String): MedicineListEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertOrUpdate(list: MedicineListEntity)
 
     @Query("DELETE FROM medicine_lists WHERE id = :id")

@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface UserMedicineDao {
 
-    @Query("SELECT * FROM user_medicines WHERE listId = :listId AND isDeleted = 0 ORDER BY expiryDate ASC")
+    @Query("SELECT * FROM user_medicines WHERE listId = :listId AND isDeleted = 0 ORDER BY expiryDate IS NULL ASC, expiryDate ASC")
     fun getActiveMedicinesByList(listId: String): Flow<List<UserMedicineEntity>>
 
     @Query("SELECT * FROM user_medicines WHERE listId = :listId")
@@ -33,6 +33,6 @@ interface UserMedicineDao {
     @Query("UPDATE user_medicines SET isDeleted = 1, updatedAt = :timestamp WHERE id = :id")
     suspend fun softDelete(id: String, timestamp: Long = System.currentTimeMillis())
 
-    @Query("DELETE FROM user_medicines WHERE id = :id")
-    suspend fun hardDelete(id: String)
+    @Query("UPDATE user_medicines SET isDeleted = 0, updatedAt = :timestamp WHERE id = :id")
+    suspend fun restore(id: String, timestamp: Long = System.currentTimeMillis())
 }

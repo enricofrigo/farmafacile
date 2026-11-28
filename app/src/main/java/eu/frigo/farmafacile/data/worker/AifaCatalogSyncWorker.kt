@@ -52,7 +52,7 @@ class AifaCatalogSyncWorker @AssistedInject constructor(
             val aifaResult = aifaRepository.syncCatalog()
             val deviceResult = medicalDeviceRepository.syncMedicalDevices()
 
-            if (aifaResult.isSuccess || deviceResult.isSuccess) {
+            if (aifaResult.isSuccess && deviceResult.isSuccess) {
                 Result.success()
             } else {
                 Result.retry()

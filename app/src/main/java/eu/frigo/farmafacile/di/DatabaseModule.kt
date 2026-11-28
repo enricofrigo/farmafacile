@@ -30,8 +30,7 @@ object DatabaseModule {
             AifaCatalogDatabase::class.java,
             "aifa_catalog.db"
         )
-            // Public AIFA/RDM catalog is regenerable via streaming download
-            .fallbackToDestructiveMigration()
+            .addMigrations(*AifaCatalogDatabase.ALL_MIGRATIONS)
             .build()
     }
 

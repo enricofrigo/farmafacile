@@ -2,10 +2,9 @@ package eu.frigo.farmafacile.data.remote.aifa
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import eu.frigo.farmafacile.data.remote.DownloadFileValidators
 import eu.frigo.farmafacile.data.remote.ResilientFileDownloader
 import java.io.File
-import java.io.FileInputStream
-import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,7 +19,7 @@ class AifaRemoteDataSource @Inject constructor(
     }
 
     /**
-     * Downloads the AIFA dataset to a temporary cache file using auto-resume and returns the file.
+     * Downloads and validates the AIFA dataset to a temporary cache file.
      */
     suspend fun downloadAifaCsvFile(
         onProgress: ((bytesDownloaded: Long, totalBytes: Long) -> Unit)? = null
@@ -29,6 +28,7 @@ class AifaRemoteDataSource @Inject constructor(
         return downloader.downloadFileWithResume(
             url = AIFA_CONFEZIONI_FORNITURA_URL,
             destinationFile = tempFile,
+            validator = DownloadFileValidators::validateCsvNotHtml,
             onProgress = onProgress
         )
     }
