@@ -1,0 +1,395 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "7e99650a3f85aba82e573cea4a312a4a",
+    "entities": [
+      {
+        "tableName": "aifa_medicines",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`aic` TEXT NOT NULL, `denominazione` TEXT NOT NULL, `descrizione` TEXT NOT NULL, `principioAttivo` TEXT, `ditta` TEXT, `forma` TEXT, `codiceAtc` TEXT, `linkBugiardino` TEXT, `linkRcp` TEXT, `statoAmministrativo` TEXT, `fornitura` TEXT, PRIMARY KEY(`aic`))",
+        "fields": [
+          {
+            "fieldPath": "aic",
+            "columnName": "aic",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "denominazione",
+            "columnName": "denominazione",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "descrizione",
+            "columnName": "descrizione",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "principioAttivo",
+            "columnName": "principioAttivo",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "ditta",
+            "columnName": "ditta",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "forma",
+            "columnName": "forma",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "codiceAtc",
+            "columnName": "codiceAtc",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "linkBugiardino",
+            "columnName": "linkBugiardino",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "linkRcp",
+            "columnName": "linkRcp",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "statoAmministrativo",
+            "columnName": "statoAmministrativo",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "fornitura",
+            "columnName": "fornitura",
+            "affinity": "TEXT",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "aic"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_aifa_medicines_aic",
+            "unique": true,
+            "columnNames": [
+              "aic"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_aifa_medicines_aic` ON `${TABLE_NAME}` (`aic`)"
+          },
+          {
+            "name": "index_aifa_medicines_denominazione",
+            "unique": false,
+            "columnNames": [
+              "denominazione"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_aifa_medicines_denominazione` ON `${TABLE_NAME}` (`denominazione`)"
+          },
+          {
+            "name": "index_aifa_medicines_principioAttivo",
+            "unique": false,
+            "columnNames": [
+              "principioAttivo"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_aifa_medicines_principioAttivo` ON `${TABLE_NAME}` (`principioAttivo`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "aifa_medicines_staging",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`aic` TEXT NOT NULL, `denominazione` TEXT NOT NULL, `descrizione` TEXT NOT NULL, `principioAttivo` TEXT, `ditta` TEXT, `forma` TEXT, `codiceAtc` TEXT, `linkBugiardino` TEXT, `linkRcp` TEXT, `statoAmministrativo` TEXT, `fornitura` TEXT, PRIMARY KEY(`aic`))",
+        "fields": [
+          {
+            "fieldPath": "aic",
+            "columnName": "aic",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "denominazione",
+            "columnName": "denominazione",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "descrizione",
+            "columnName": "descrizione",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "principioAttivo",
+            "columnName": "principioAttivo",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "ditta",
+            "columnName": "ditta",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "forma",
+            "columnName": "forma",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "codiceAtc",
+            "columnName": "codiceAtc",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "linkBugiardino",
+            "columnName": "linkBugiardino",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "linkRcp",
+            "columnName": "linkRcp",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "statoAmministrativo",
+            "columnName": "statoAmministrativo",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "fornitura",
+            "columnName": "fornitura",
+            "affinity": "TEXT",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "aic"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "medical_devices",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`rdmId` TEXT NOT NULL, `denominazioneCommerciale` TEXT NOT NULL, `fabbricante` TEXT, `cod_catalogo_fabbr_ass` TEXT, `classificazioneCnd` TEXT, `descrizioneCnd` TEXT, `tipologiaDm` TEXT, `isIscrittoRepertorio` INTEGER NOT NULL, PRIMARY KEY(`rdmId`))",
+        "fields": [
+          {
+            "fieldPath": "rdmId",
+            "columnName": "rdmId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "denominazioneCommerciale",
+            "columnName": "denominazioneCommerciale",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fabbricante",
+            "columnName": "fabbricante",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "codCatalogoFabbrAss",
+            "columnName": "cod_catalogo_fabbr_ass",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "classificazioneCnd",
+            "columnName": "classificazioneCnd",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "descrizioneCnd",
+            "columnName": "descrizioneCnd",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "tipologiaDm",
+            "columnName": "tipologiaDm",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "isIscrittoRepertorio",
+            "columnName": "isIscrittoRepertorio",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "rdmId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_medical_devices_rdmId",
+            "unique": false,
+            "columnNames": [
+              "rdmId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_medical_devices_rdmId` ON `${TABLE_NAME}` (`rdmId`)"
+          },
+          {
+            "name": "index_medical_devices_cod_catalogo_fabbr_ass",
+            "unique": false,
+            "columnNames": [
+              "cod_catalogo_fabbr_ass"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_medical_devices_cod_catalogo_fabbr_ass` ON `${TABLE_NAME}` (`cod_catalogo_fabbr_ass`)"
+          },
+          {
+            "name": "index_medical_devices_denominazioneCommerciale",
+            "unique": false,
+            "columnNames": [
+              "denominazioneCommerciale"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_medical_devices_denominazioneCommerciale` ON `${TABLE_NAME}` (`denominazioneCommerciale`)"
+          },
+          {
+            "name": "index_medical_devices_classificazioneCnd",
+            "unique": false,
+            "columnNames": [
+              "classificazioneCnd"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_medical_devices_classificazioneCnd` ON `${TABLE_NAME}` (`classificazioneCnd`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "medical_devices_staging",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`rdmId` TEXT NOT NULL, `denominazioneCommerciale` TEXT NOT NULL, `fabbricante` TEXT, `cod_catalogo_fabbr_ass` TEXT, `classificazioneCnd` TEXT, `descrizioneCnd` TEXT, `tipologiaDm` TEXT, `isIscrittoRepertorio` INTEGER NOT NULL, PRIMARY KEY(`rdmId`))",
+        "fields": [
+          {
+            "fieldPath": "rdmId",
+            "columnName": "rdmId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "denominazioneCommerciale",
+            "columnName": "denominazioneCommerciale",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fabbricante",
+            "columnName": "fabbricante",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "codCatalogoFabbrAss",
+            "columnName": "cod_catalogo_fabbr_ass",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "classificazioneCnd",
+            "columnName": "classificazioneCnd",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "descrizioneCnd",
+            "columnName": "descrizioneCnd",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "tipologiaDm",
+            "columnName": "tipologiaDm",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "isIscrittoRepertorio",
+            "columnName": "isIscrittoRepertorio",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "rdmId"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "catalog_metadata",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `count` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+        "fields": [
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "count",
+            "columnName": "count",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "key"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7e99650a3f85aba82e573cea4a312a4a')"
+    ]
+  }
+}
