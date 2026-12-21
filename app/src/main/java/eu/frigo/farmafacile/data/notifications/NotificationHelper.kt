@@ -19,11 +19,14 @@ object NotificationHelper {
     const val CHANNEL_DOSAGE_ID = "farmafacile_dosage_channel"
 
     const val ACTION_DOSE_TAKEN = "eu.frigo.farmafacile.ACTION_DOSE_TAKEN"
+    const val ACTION_DOSE_SNOOZE = "eu.frigo.farmafacile.ACTION_DOSE_SNOOZE"
     const val ACTION_DOSE_SKIPPED = "eu.frigo.farmafacile.ACTION_DOSE_SKIPPED"
     const val EXTRA_MEDICINE_ID = "extra_medicine_id"
     const val EXTRA_MEDICINE_NAME = "extra_medicine_name"
     const val EXTRA_SCHEDULED_TIME = "extra_scheduled_time"
+    const val EXTRA_INSTRUCTIONS = "extra_instructions"
     const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
+    const val DEFAULT_SNOOZE_MINUTES = 15L
 
     fun createNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -150,6 +153,24 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        // Action: Posticipa 15 min
+        val snoozeUri = AlarmKeySpec.doseActionUri(ACTION_DOSE_SNOOZE, medicineId, scheduledTime)
+        val snoozeIntent = Intent(context, DoseActionReceiver::class.java).apply {
+            action = ACTION_DOSE_SNOOZE
+            data = Uri.parse(snoozeUri)
+            putExtra(EXTRA_MEDICINE_ID, medicineId)
+            putExtra(EXTRA_MEDICINE_NAME, medicineName)
+            putExtra(EXTRA_SCHEDULED_TIME, scheduledTime)
+            putExtra(EXTRA_INSTRUCTIONS, instructions)
+            putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+        }
+        val snoozePendingIntent = PendingIntent.getBroadcast(
+            context,
+            AlarmKeySpec.stablePositiveId(snoozeUri),
+            snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         // Action: Salta
         val skipUri = AlarmKeySpec.doseActionUri(ACTION_DOSE_SKIPPED, medicineId, scheduledTime)
         val skipIntent = Intent(context, DoseActionReceiver::class.java).apply {
@@ -185,6 +206,7 @@ object NotificationHelper {
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
             .addAction(0, "Assunto", takenPendingIntent)
+            .addAction(0, "Posticipa 15 min", snoozePendingIntent)
             .addAction(0, "Salta", skipPendingIntent)
             .build()
 

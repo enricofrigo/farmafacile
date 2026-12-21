@@ -3,11 +3,15 @@ package eu.frigo.farmafacile.presentation.screens.dosage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import eu.frigo.farmafacile.core.utils.DosageScheduleCalculator
 import eu.frigo.farmafacile.core.utils.DoseScheduleKeyFormatter
+import eu.frigo.farmafacile.domain.model.DosageScheduleMode
 import eu.frigo.farmafacile.domain.model.DoseStatus
+import eu.frigo.farmafacile.domain.model.IntervalAnchorMode
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.DoseLogRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
+import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,7 +21,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
 data class ScheduledDoseItem(
@@ -41,9 +47,11 @@ data class DosageUiState(
 class DosageViewModel @Inject constructor(
     private val userMedicineRepository: UserMedicineRepository,
     private val doseLogRepository: DoseLogRepository,
+    private val reminderScheduler: ReminderScheduler,
     private val clock: Clock
 ) : ViewModel() {
 
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val _currentDate = MutableStateFlow(LocalDate.now(clock))
 
     val uiState: StateFlow<DosageUiState> = _currentDate.flatMapLatest { date ->
@@ -59,23 +67,40 @@ class DosageViewModel @Inject constructor(
 
             for (med in medicines) {
                 if (med.quantity <= 0) continue
-                val schedule = med.dosageSchedule
-                if (schedule != null && schedule.isActive && schedule.times.isNotEmpty()) {
-                    for (time in schedule.times) {
-                        val fullScheduled = DoseScheduleKeyFormatter.format(date, time)
-                        val key = "${med.id}_$fullScheduled"
-                        val log = logsMap[key]
+                val schedule = med.dosageSchedule ?: continue
+                if (!schedule.isActive) continue
 
-                        scheduledItems.add(
-                            ScheduledDoseItem(
-                                medicine = med,
-                                time = time,
-                                scheduledDateTime = fullScheduled,
-                                status = log?.status ?: DoseStatus.PENDING,
-                                actionTime = log?.actionTime
-                            )
+                val lastTakenAt = if (
+                    schedule.effectiveMode == DosageScheduleMode.EVERY_N_HOURS &&
+                    schedule.effectiveIntervalAnchorMode == IntervalAnchorMode.FROM_LAST_INTAKE
+                ) {
+                    doseLogRepository.getLatestTakenTimestamp(med.id)?.let { Instant.ofEpochMilli(it) }
+                } else {
+                    null
+                }
+
+                val doseDateTimes = DosageScheduleCalculator.computeDosesForDate(
+                    schedule = schedule,
+                    date = date,
+                    zone = clock.zone,
+                    lastTakenAt = lastTakenAt
+                )
+
+                for (dt in doseDateTimes) {
+                    val timeLabel = dt.toLocalTime().format(timeFormatter)
+                    val fullScheduled = DoseScheduleKeyFormatter.format(dt)
+                    val key = "${med.id}_$fullScheduled"
+                    val log = logsMap[key]
+
+                    scheduledItems.add(
+                        ScheduledDoseItem(
+                            medicine = med,
+                            time = timeLabel,
+                            scheduledDateTime = fullScheduled,
+                            status = log?.status ?: DoseStatus.PENDING,
+                            actionTime = log?.actionTime
                         )
-                    }
+                    )
                 }
             }
 
@@ -107,6 +132,23 @@ class DosageViewModel @Inject constructor(
                 scheduledTime = item.scheduledDateTime,
                 status = status
             )
+
+            if (status == DoseStatus.TAKEN &&
+                item.medicine.dosageSchedule?.decrementQuantityOnTake == true &&
+                item.medicine.quantity > 0
+            ) {
+                val fresh = userMedicineRepository.getMedicineById(item.medicine.id) ?: item.medicine
+                if (fresh.quantity > 0) {
+                    userMedicineRepository.insertOrUpdateMedicine(
+                        fresh.copy(
+                            quantity = (fresh.quantity - 1).coerceAtLeast(0),
+                            updatedAt = clock.millis()
+                        )
+                    )
+                }
+            }
+
+            reminderScheduler.syncMedicineReminders(item.medicine.id)
         }
     }
 }

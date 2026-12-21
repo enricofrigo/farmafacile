@@ -34,8 +34,9 @@ enum class FilterUrgency {
 }
 
 sealed class LeafletResolution {
+    data class LocalPdf(val fileName: String) : LeafletResolution()
     data class DirectHttps(val url: String) : LeafletResolution()
-    data class AifaPortal(val url: String) : LeafletResolution()
+    data class AifaPortal(val url: String, val aicToCopy: String) : LeafletResolution()
     data class ExternalSearchConfirmation(val url: String, val medicineName: String) : LeafletResolution()
 }
 
@@ -202,18 +203,27 @@ class ListDetailViewModel @Inject constructor(
     }
 
     /**
-     * Resolves a safe HTTPS leaflet (bugiardino) target:
-     * 1. Direct URL only if it is a valid `https://` URI with a non-blank host.
-     * 2. Official AIFA medicine portal if an AIC code is available.
-     * 3. URL-encoded external search requiring explicit user confirmation (health data privacy).
+     * Resolves a safe leaflet (bugiardino) target with strict privacy & security priority:
+     * 1. Offline local PDF attached by the user (opened via FileProvider).
+     * 2. Direct URL only if it is a valid `https://` URI with a non-blank host.
+     * 3. Official AIFA medicine portal if an AIC code is available (copies AIC for 1-tap search).
+     * 4. URL-encoded external search requiring explicit user confirmation (health data privacy).
      */
     fun resolveLeaflet(medicine: UserMedicine): LeafletResolution {
+        val localPdf = medicine.localLeafletPdfPath?.trim()
+        if (!localPdf.isNullOrBlank()) {
+            return LeafletResolution.LocalPdf(localPdf)
+        }
         val directUrl = medicine.leafletUrl?.trim()
         if (!directUrl.isNullOrBlank() && isValidHttpsUrl(directUrl)) {
             return LeafletResolution.DirectHttps(directUrl)
         }
-        if (!medicine.aic.isNullOrBlank()) {
-            return LeafletResolution.AifaPortal("https://medicinali.aifa.gov.it/")
+        val aic = medicine.aic?.trim()
+        if (!aic.isNullOrBlank()) {
+            return LeafletResolution.AifaPortal(
+                url = "https://medicinali.aifa.gov.it/",
+                aicToCopy = aic
+            )
         }
         val encodedQuery = URLEncoder.encode(
             "${medicine.name} foglio illustrativo",

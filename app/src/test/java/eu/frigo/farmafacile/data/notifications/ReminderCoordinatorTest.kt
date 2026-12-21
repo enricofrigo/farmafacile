@@ -1,8 +1,11 @@
 package eu.frigo.farmafacile.data.notifications
 
 import eu.frigo.farmafacile.domain.model.DosageSchedule
+import eu.frigo.farmafacile.domain.model.DosageScheduleMode
+import eu.frigo.farmafacile.domain.model.IntervalAnchorMode
 import eu.frigo.farmafacile.domain.model.MedicineList
 import eu.frigo.farmafacile.domain.model.UserMedicine
+import eu.frigo.farmafacile.domain.repository.DoseLogRepository
 import eu.frigo.farmafacile.domain.repository.MedicineListRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
@@ -29,6 +32,7 @@ class ReminderCoordinatorTest {
 
     private lateinit var userMedicineRepository: UserMedicineRepository
     private lateinit var medicineListRepository: MedicineListRepository
+    private lateinit var doseLogRepository: DoseLogRepository
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var fakeGateway: FakeAlarmGateway
     private lateinit var fakeStore: InMemoryAlarmStore
@@ -45,6 +49,7 @@ class ReminderCoordinatorTest {
     fun setup() {
         userMedicineRepository = mockk()
         medicineListRepository = mockk()
+        doseLogRepository = mockk(relaxed = true)
         settingsRepository = mockk()
         fakeGateway = FakeAlarmGateway()
         fakeStore = InMemoryAlarmStore()
@@ -52,10 +57,12 @@ class ReminderCoordinatorTest {
         every { settingsRepository.getExpiryReminderDays() } returns flowOf(30)
         every { medicineListRepository.getAllLists() } returns flowOf(listOf(defaultList))
         coEvery { medicineListRepository.getListById("list-1") } returns defaultList
+        coEvery { doseLogRepository.getLatestTakenTimestamp(any()) } returns null
 
         coordinator = ReminderCoordinator(
             userMedicineRepository = userMedicineRepository,
             medicineListRepository = medicineListRepository,
+            doseLogRepository = doseLogRepository,
             settingsRepository = settingsRepository,
             alarmGateway = fakeGateway,
             alarmStore = fakeStore,
@@ -183,6 +190,32 @@ class ReminderCoordinatorTest {
         assertEquals(expected, fakeStore.getScheduledUris())
     }
 
+    @Test
+    fun `reconcileAll schedules EVERY_N_HOURS FROM_LAST_INTAKE based on latest taken dose`() = runTest {
+        val med = sampleMedicine(
+            id = "med-abx",
+            expiryDate = null,
+            dosageTimes = emptyList()
+        ).copy(
+            dosageSchedule = DosageSchedule(
+                isActive = true,
+                mode = DosageScheduleMode.EVERY_N_HOURS,
+                intervalHours = 8,
+                intervalAnchorMode = IntervalAnchorMode.FROM_LAST_INTAKE
+            )
+        )
+        every { userMedicineRepository.getAllActiveMedicines() } returns flowOf(listOf(med))
+        // Last taken at 07:30Z -> next dose must be 15:30Z (8 hours later)
+        coEvery { doseLogRepository.getLatestTakenTimestamp("med-abx") } returns
+            Instant.parse("2026-11-27T07:30:00Z").toEpochMilli()
+
+        coordinator.reconcileAll()
+
+        val uri = AlarmKeySpec.dosageUri("med-abx", "interval_8h")
+        assertEquals(setOf(uri), fakeStore.getScheduledUris())
+        assertEquals("2026-11-27T15:30", fakeGateway.scheduledDosageIso[uri])
+    }
+
     private fun sampleMedicine(
         id: String,
         expiryDate: LocalDate?,
@@ -231,6 +264,18 @@ class ReminderCoordinatorTest {
             triggerAtMillis: Long
         ): String {
             val uri = AlarmKeySpec.dosageUri(medicine.id, timeStr)
+            scheduledDosageIso[uri] = scheduledTimeIso
+            return uri
+        }
+
+        override fun scheduleSnoozeAlarm(
+            medicineId: String,
+            medicineName: String,
+            scheduledTimeIso: String,
+            instructions: String?,
+            triggerAtMillis: Long
+        ): String {
+            val uri = AlarmKeySpec.snoozeUri(medicineId, scheduledTimeIso)
             scheduledDosageIso[uri] = scheduledTimeIso
             return uri
         }

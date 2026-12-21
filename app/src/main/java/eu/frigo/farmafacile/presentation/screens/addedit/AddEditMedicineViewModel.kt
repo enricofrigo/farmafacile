@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import eu.frigo.farmafacile.domain.model.DosageSchedule
+import eu.frigo.farmafacile.domain.model.DosageScheduleMode
+import eu.frigo.farmafacile.domain.model.IntervalAnchorMode
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
@@ -32,9 +35,17 @@ data class AddEditUiState(
     val quantity: Int = 1,
     val notes: String = "",
     val leafletUrl: String = "",
+    val localLeafletPdfPath: String? = null,
     val isManualEntry: Boolean = true,
     val isDosageActive: Boolean = false,
+    val dosageMode: DosageScheduleMode = DosageScheduleMode.TIMES_PER_DAY,
     val dosageTimes: List<String> = emptyList(),
+    val intervalHours: Int = 8,
+    val intervalAnchorMode: IntervalAnchorMode = IntervalAnchorMode.FIXED_SCHEDULE,
+    val daysOfWeekMask: Int = DosageSchedule.ALL_DAYS_MASK,
+    val dosageEndDate: LocalDate? = null,
+    val dosagePersonLabel: String = "",
+    val decrementQuantityOnTake: Boolean = false,
     val dosageInstructions: String = "",
     val isSaving: Boolean = false,
     val saveSuccess: Boolean = false,
@@ -94,9 +105,19 @@ class AddEditMedicineViewModel @Inject constructor(
                         quantity = medicine.quantity,
                         notes = medicine.notes ?: "",
                         leafletUrl = medicine.leafletUrl ?: "",
+                        localLeafletPdfPath = medicine.localLeafletPdfPath,
                         isManualEntry = medicine.isManualEntry,
                         isDosageActive = medicine.dosageSchedule?.isActive ?: false,
+                        dosageMode = medicine.dosageSchedule?.effectiveMode ?: DosageScheduleMode.TIMES_PER_DAY,
                         dosageTimes = medicine.dosageSchedule?.times ?: emptyList(),
+                        intervalHours = medicine.dosageSchedule?.intervalHours ?: 8,
+                        intervalAnchorMode = medicine.dosageSchedule?.effectiveIntervalAnchorMode
+                            ?: IntervalAnchorMode.FIXED_SCHEDULE,
+                        daysOfWeekMask = medicine.dosageSchedule?.effectiveDaysOfWeekMask
+                            ?: DosageSchedule.ALL_DAYS_MASK,
+                        dosageEndDate = medicine.dosageSchedule?.parsedEndDate(),
+                        dosagePersonLabel = medicine.dosageSchedule?.personLabel ?: "",
+                        decrementQuantityOnTake = medicine.dosageSchedule?.decrementQuantityOnTake ?: false,
                         dosageInstructions = medicine.dosageSchedule?.instructions ?: ""
                     )
                 }
@@ -122,7 +143,24 @@ class AddEditMedicineViewModel @Inject constructor(
     fun onQuantityChanged(value: Int) { _uiState.update { it.copy(quantity = value.coerceAtLeast(0)) } }
     fun onNotesChanged(value: String) { _uiState.update { it.copy(notes = value) } }
     fun onLeafletUrlChanged(value: String) { _uiState.update { it.copy(leafletUrl = value) } }
+    fun onLocalLeafletPdfAttached(fileName: String) { _uiState.update { it.copy(localLeafletPdfPath = fileName) } }
+    fun onLocalLeafletPdfRemoved() { _uiState.update { it.copy(localLeafletPdfPath = null) } }
+    fun onLeafletImportError(message: String) { _uiState.update { it.copy(errorMessage = message) } }
     fun onDosageActiveChanged(active: Boolean) { _uiState.update { it.copy(isDosageActive = active) } }
+    fun onDosageModeChanged(mode: DosageScheduleMode) { _uiState.update { it.copy(dosageMode = mode) } }
+    fun onIntervalHoursChanged(hours: Int) { _uiState.update { it.copy(intervalHours = hours.coerceAtLeast(1)) } }
+    fun onIntervalAnchorModeChanged(mode: IntervalAnchorMode) { _uiState.update { it.copy(intervalAnchorMode = mode) } }
+    fun toggleDayOfWeek(day: DayOfWeek) {
+        val bit = DosageSchedule.dayBit(day)
+        _uiState.update { state ->
+            val toggled = state.daysOfWeekMask xor bit
+            // Prevent unchecking all 7 days
+            if (toggled == 0) state else state.copy(daysOfWeekMask = toggled)
+        }
+    }
+    fun onDosageEndDateChanged(date: LocalDate?) { _uiState.update { it.copy(dosageEndDate = date) } }
+    fun onDosagePersonLabelChanged(label: String) { _uiState.update { it.copy(dosagePersonLabel = label) } }
+    fun onDecrementQuantityOnTakeChanged(enabled: Boolean) { _uiState.update { it.copy(decrementQuantityOnTake = enabled) } }
     fun onDosageInstructionsChanged(inst: String) { _uiState.update { it.copy(dosageInstructions = inst) } }
 
     fun addDosageTime(time: String) {
@@ -156,11 +194,23 @@ class AddEditMedicineViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
 
-            val schedule = if (state.isDosageActive && state.dosageTimes.isNotEmpty()) {
+            val hasValidDosage = state.isDosageActive && (
+                (state.dosageMode == DosageScheduleMode.TIMES_PER_DAY && state.dosageTimes.isNotEmpty()) ||
+                    (state.dosageMode == DosageScheduleMode.EVERY_N_HOURS && state.intervalHours > 0)
+                )
+            val schedule = if (hasValidDosage) {
                 DosageSchedule(
-                    times = state.dosageTimes,
+                    times = if (state.dosageMode == DosageScheduleMode.TIMES_PER_DAY) state.dosageTimes else emptyList(),
                     instructions = state.dosageInstructions.takeIf { it.isNotBlank() },
-                    isActive = true
+                    isActive = true,
+                    mode = state.dosageMode,
+                    intervalHours = if (state.dosageMode == DosageScheduleMode.EVERY_N_HOURS) state.intervalHours else null,
+                    intervalAnchorMode = state.intervalAnchorMode,
+                    anchorStartEpochMillis = if (state.dosageMode == DosageScheduleMode.EVERY_N_HOURS) clock.millis() else null,
+                    daysOfWeekMask = state.daysOfWeekMask,
+                    endDateIso = state.dosageEndDate?.toString(),
+                    decrementQuantityOnTake = state.decrementQuantityOnTake,
+                    personLabel = state.dosagePersonLabel.trim().takeIf { it.isNotBlank() }
                 )
             } else null
 
@@ -179,6 +229,7 @@ class AddEditMedicineViewModel @Inject constructor(
                 quantity = state.quantity,
                 notes = state.notes.trim().takeIf { it.isNotBlank() },
                 leafletUrl = state.leafletUrl.trim().takeIf { it.isNotBlank() },
+                localLeafletPdfPath = state.localLeafletPdfPath,
                 dosageSchedule = schedule,
                 isManualEntry = state.isManualEntry,
                 isDeleted = false,

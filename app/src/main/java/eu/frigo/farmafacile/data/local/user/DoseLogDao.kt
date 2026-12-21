@@ -15,6 +15,9 @@ interface DoseLogDao {
     @Query("SELECT * FROM dose_logs WHERE medicineId = :medicineId ORDER BY scheduledTime DESC")
     fun getLogsForMedicine(medicineId: String): Flow<List<DoseLogEntity>>
 
+    @Query("SELECT MAX(actionTime) FROM dose_logs WHERE medicineId = :medicineId AND status = 'TAKEN'")
+    suspend fun getLatestTakenTimestamp(medicineId: String): Long?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: DoseLogEntity)
 }

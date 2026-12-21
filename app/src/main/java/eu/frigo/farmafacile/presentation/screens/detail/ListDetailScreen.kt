@@ -1,7 +1,13 @@
 package eu.frigo.farmafacile.presentation.screens.detail
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import eu.frigo.farmafacile.data.local.LocalLeafletStorage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -184,10 +190,34 @@ fun ListDetailScreen(
                             onMarkOpenedToday = { viewModel.markOpenedToday(item.medicine) },
                             onOpenLeaflet = {
                                 when (val res = viewModel.resolveLeaflet(item.medicine)) {
+                                    is LeafletResolution.LocalPdf -> {
+                                        val pdfFile = LocalLeafletStorage(context).resolveFile(res.fileName)
+                                        if (pdfFile != null) {
+                                            val contentUri = FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.fileprovider",
+                                                pdfFile
+                                            )
+                                            val pdfIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(contentUri, "application/pdf")
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            runCatching { context.startActivity(pdfIntent) }
+                                        } else {
+                                            Toast.makeText(context, "PDF locale non trovato", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                     is LeafletResolution.DirectHttps -> {
                                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.url))) }
                                     }
                                     is LeafletResolution.AifaPortal -> {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        clipboard?.setPrimaryClip(ClipData.newPlainText("AIC", res.aicToCopy))
+                                        Toast.makeText(
+                                            context,
+                                            "Codice AIC ${res.aicToCopy} copiato negli appunti per la ricerca su AIFA",
+                                            Toast.LENGTH_LONG
+                                        ).show()
                                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.url))) }
                                     }
                                     is LeafletResolution.ExternalSearchConfirmation -> {
@@ -375,17 +405,26 @@ fun MedicineCard(
                 }
             }
 
-            // Dosage times if configured
+            // Dosage info if configured
             medicine.dosageSchedule?.let { schedule ->
-                if (schedule.isActive && schedule.times.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "💊 Dosi: ${schedule.times.joinToString(", ")}" +
+                if (schedule.isActive) {
+                    val summary = when (schedule.effectiveMode) {
+                        eu.frigo.farmafacile.domain.model.DosageScheduleMode.EVERY_N_HOURS ->
+                            schedule.intervalHours?.let { "Ogni ${it}h" }
+                        eu.frigo.farmafacile.domain.model.DosageScheduleMode.TIMES_PER_DAY ->
+                            schedule.times.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                    }
+                    if (!summary.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val personPrefix = schedule.personLabel?.takeIf { it.isNotBlank() }?.let { "[$it] " } ?: ""
+                        Text(
+                            text = "Dosi: $personPrefix$summary" +
                                 if (!schedule.instructions.isNullOrBlank()) " (${schedule.instructions})" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium
-                    )
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
 

@@ -9,6 +9,7 @@ object AlarmKeySpec {
     const val HOST_DOSE_ACTION = "dose-action"
     const val SEGMENT_EXPIRY = "expiry"
     const val SEGMENT_DOSAGE = "dosage"
+    const val SEGMENT_SNOOZE = "snooze"
 
     fun medicinePrefix(medicineId: String): String = "$SCHEME://$HOST_MED/$medicineId/"
 
@@ -18,12 +19,17 @@ object AlarmKeySpec {
     fun dosageUri(medicineId: String, timeStr: String): String =
         "$SCHEME://$HOST_MED/$medicineId/$SEGMENT_DOSAGE/$timeStr"
 
+    fun snoozeUri(medicineId: String, scheduledTime: String): String =
+        "$SCHEME://$HOST_MED/$medicineId/$SEGMENT_SNOOZE/$scheduledTime"
+
     fun doseActionUri(action: String, medicineId: String, scheduledTime: String): String =
         "$SCHEME://$HOST_DOSE_ACTION/$action/$medicineId/$scheduledTime"
 
     fun isExpiryUri(uri: String): Boolean = uri.contains("/$SEGMENT_EXPIRY/")
 
     fun isDosageUri(uri: String): Boolean = uri.contains("/$SEGMENT_DOSAGE/")
+
+    fun isSnoozeUri(uri: String): Boolean = uri.contains("/$SEGMENT_SNOOZE/")
 
     /**
      * Produces a stable, positive Int in [1, Int.MAX_VALUE] without collapsing negative hashes to 0.

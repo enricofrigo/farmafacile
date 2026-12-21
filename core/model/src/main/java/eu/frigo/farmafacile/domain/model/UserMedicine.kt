@@ -37,6 +37,7 @@ data class UserMedicine(
     val quantity: Int = 1,
     val notes: String? = null,
     val leafletUrl: String? = null,
+    val localLeafletPdfPath: String? = null,
     val dosageSchedule: DosageSchedule? = null,
     val isManualEntry: Boolean = false,
     val isDeleted: Boolean = false,

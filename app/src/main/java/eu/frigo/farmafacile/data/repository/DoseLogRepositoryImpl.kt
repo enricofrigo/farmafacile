@@ -37,6 +37,10 @@ class DoseLogRepositoryImpl @Inject constructor(
         return doseLogDao.getLogsForMedicine(medicineId).map { list -> list.map { it.toDomain() } }
     }
 
+    override suspend fun getLatestTakenTimestamp(medicineId: String): Long? = withContext(ioDispatcher) {
+        doseLogDao.getLatestTakenTimestamp(medicineId)
+    }
+
     override suspend fun logDose(
         medicineId: String,
         medicineName: String,

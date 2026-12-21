@@ -73,9 +73,13 @@ class AlarmReceiver : BroadcastReceiver() {
                         val dosageTime = intent.getStringExtra(AlarmScheduler.EXTRA_DOSAGE_TIME)
                         val scheduledTime = intent.getStringExtra(AlarmScheduler.EXTRA_SCHEDULED_TIME) ?: ""
 
+                        val isSnooze = dosageTime == "snooze"
                         val isSlotStillActive = schedule != null &&
                             schedule.isActive &&
-                            (dosageTime == null || dosageTime in schedule.times)
+                            (isSnooze ||
+                                dosageTime == null ||
+                                dosageTime.startsWith("interval_") ||
+                                dosageTime in schedule.times)
 
                         if (!isSlotStillActive) {
                             reminderScheduler.syncMedicineReminders(medicineId)
@@ -97,10 +101,8 @@ class AlarmReceiver : BroadcastReceiver() {
                             instructions = schedule?.instructions
                         )
 
-                        // Reschedule next daily occurrence so dosage alarms recur every day
-                        if (!dosageTime.isNullOrBlank()) {
-                            alarmScheduler.scheduleNextDosageOccurrence(medicine, dosageTime)
-                        } else {
+                        // Reconcile so the next occurrence (daily or interval-based) is reliably scheduled
+                        if (!isSnooze) {
                             reminderScheduler.syncMedicineReminders(medicineId)
                         }
                     }

@@ -1,8 +1,11 @@
 package eu.frigo.farmafacile.data.notifications
 
-import eu.frigo.farmafacile.core.utils.DoseScheduleKeyFormatter
+import eu.frigo.farmafacile.core.utils.DosageScheduleCalculator
 import eu.frigo.farmafacile.core.utils.EffectiveExpiryCalculator
+import eu.frigo.farmafacile.domain.model.DosageScheduleMode
+import eu.frigo.farmafacile.domain.model.IntervalAnchorMode
 import eu.frigo.farmafacile.domain.model.UserMedicine
+import eu.frigo.farmafacile.domain.repository.DoseLogRepository
 import eu.frigo.farmafacile.domain.repository.MedicineListRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
@@ -11,9 +14,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
+import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,6 +29,7 @@ import javax.inject.Singleton
 class ReminderCoordinator @Inject constructor(
     private val userMedicineRepository: UserMedicineRepository,
     private val medicineListRepository: MedicineListRepository,
+    private val doseLogRepository: DoseLogRepository,
     private val settingsRepository: SettingsRepository,
     private val alarmGateway: AlarmGateway,
     private val alarmStore: ScheduledAlarmStore,
@@ -95,14 +99,14 @@ class ReminderCoordinator @Inject constructor(
         }
     }
 
-    private fun scheduleForActiveMedicine(
+    private suspend fun scheduleForActiveMedicine(
         medicine: UserMedicine,
         listName: String,
         expiryThresholds: List<Int>
     ): Set<String> {
         val scheduled = mutableSetOf<String>()
         val nowMillis = clock.millis()
-        val nowDateTime = LocalDateTime.now(clock)
+        val nowZoned = ZonedDateTime.now(clock)
         val today = LocalDate.now(clock)
 
         // 1. Expiry reminders at 09:00 on each configured threshold day (respecting PAO after opening)
@@ -130,21 +134,29 @@ class ReminderCoordinator @Inject constructor(
             }
         }
 
-        // 2. Daily dosage reminders for each active time slot
+        // 2. Dosage reminders (TIMES_PER_DAY and EVERY_N_HOURS fixed/dynamic)
         val schedule = medicine.dosageSchedule
-        if (schedule != null && schedule.isActive && schedule.times.isNotEmpty()) {
-            for (timeStr in schedule.times) {
-                val localTime = runCatching { LocalTime.parse(timeStr) }.getOrNull() ?: continue
-                var targetDateTime = nowDateTime.toLocalDate().atTime(localTime)
-                if (!targetDateTime.isAfter(nowDateTime)) {
-                    targetDateTime = targetDateTime.plusDays(1)
-                }
-                val triggerMillis = targetDateTime.atZone(clock.zone).toInstant().toEpochMilli()
+        if (schedule != null && schedule.isActive) {
+            val lastTakenAt = if (
+                schedule.effectiveMode == DosageScheduleMode.EVERY_N_HOURS &&
+                schedule.effectiveIntervalAnchorMode == IntervalAnchorMode.FROM_LAST_INTAKE
+            ) {
+                doseLogRepository.getLatestTakenTimestamp(medicine.id)?.let { Instant.ofEpochMilli(it) }
+            } else {
+                null
+            }
+
+            val nextSlots = DosageScheduleCalculator.computeNextOccurrences(
+                schedule = schedule,
+                now = nowZoned,
+                lastTakenAt = lastTakenAt
+            )
+            for (slot in nextSlots) {
                 scheduled += alarmGateway.scheduleDosageAlarm(
                     medicine = medicine,
-                    timeStr = timeStr,
-                    scheduledTimeIso = DoseScheduleKeyFormatter.format(targetDateTime),
-                    triggerAtMillis = triggerMillis
+                    timeStr = slot.slotKey,
+                    scheduledTimeIso = slot.scheduledTimeIso,
+                    triggerAtMillis = slot.triggerAt.toInstant().toEpochMilli()
                 )
             }
         }

@@ -160,4 +160,46 @@ class MedTrackUserDatabaseMigrationTest {
             }
         }
     }
+
+    @Test
+    @Throws(IOException::class)
+    fun migrate3To4AddsLocalLeafletPdfPathColumn() {
+        val migrationDbName = "medtrack_user_migration_3_4_test.db"
+        helper.createDatabase(migrationDbName, 3).apply {
+            execSQL(
+                """
+                INSERT INTO medicine_lists
+                    (id, name, description, isShared, driveFileId, driveFolderName, createdAt, updatedAt)
+                VALUES
+                    ('list-1', 'Casa', NULL, 0, NULL, NULL, 1000, 1000)
+                """.trimIndent()
+            )
+            execSQL(
+                """
+                INSERT INTO user_medicines
+                    (id, listId, name, activeIngredient, aic, expiryDate, openedDate, paoDays, lotNumber, serialNumber,
+                     quantity, notes, leafletUrl, dosageScheduleJson, isManualEntry, isDeleted, createdAt, updatedAt)
+                VALUES
+                    ('med-1', 'list-1', 'Amoxicillina', 'Amoxicillina', '025669021',
+                     '2028-06-30', NULL, NULL, 'LOT1', 'SN-001', 12, NULL, NULL, NULL, 0, 0, 1000, 1000)
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migratedDb = helper.runMigrationsAndValidate(
+            migrationDbName,
+            4,
+            true,
+            MedTrackUserDatabase.MIGRATION_3_4
+        )
+        migratedDb.use { db ->
+            val cursor = db.query("SELECT id, localLeafletPdfPath FROM user_medicines WHERE id = 'med-1'")
+            cursor.use {
+                assertTrue(it.moveToFirst())
+                assertEquals("med-1", it.getString(0))
+                assertTrue(it.isNull(1))
+            }
+        }
+    }
 }

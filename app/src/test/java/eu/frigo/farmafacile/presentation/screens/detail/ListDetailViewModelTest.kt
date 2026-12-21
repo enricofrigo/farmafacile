@@ -100,7 +100,16 @@ class ListDetailViewModelTest {
     }
 
     @Test
-    fun `resolveLeaflet accepts only https URLs, prefers AIFA portal, and encodes external search`() {
+    fun `resolveLeaflet prioritizes local PDF, accepts only https URLs, prefers AIFA portal with AIC, and encodes external search`() {
+        val localPdfMed = sampleMedicine.copy(
+            localLeafletPdfPath = "abc123.pdf",
+            leafletUrl = "https://api.aifa.gov.it/leaflet.pdf"
+        )
+        assertEquals(
+            LeafletResolution.LocalPdf("abc123.pdf"),
+            viewModel.resolveLeaflet(localPdfMed)
+        )
+
         val httpsMed = sampleMedicine.copy(leafletUrl = "https://api.aifa.gov.it/leaflet.pdf")
         assertEquals(
             LeafletResolution.DirectHttps("https://api.aifa.gov.it/leaflet.pdf"),
@@ -112,7 +121,7 @@ class ListDetailViewModelTest {
             aic = "000367045"
         )
         assertEquals(
-            LeafletResolution.AifaPortal("https://medicinali.aifa.gov.it/"),
+            LeafletResolution.AifaPortal("https://medicinali.aifa.gov.it/", "000367045"),
             viewModel.resolveLeaflet(unsafeHttpWithAic)
         )
 

@@ -7,12 +7,17 @@ import eu.frigo.farmafacile.domain.model.DoseStatus
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.DoseLogRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
+import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -64,12 +69,13 @@ class DosageViewModelTest {
             createdAt = 1700000000L
         )
 
-        val userMedicineRepo = mockk<UserMedicineRepository>()
-        val doseLogRepo = mockk<DoseLogRepository>()
+        val userMedicineRepo = mockk<UserMedicineRepository>(relaxed = true)
+        val doseLogRepo = mockk<DoseLogRepository>(relaxed = true)
+        val reminderScheduler = mockk<ReminderScheduler>(relaxed = true)
         every { userMedicineRepo.getAllActiveMedicines() } returns flowOf(listOf(med))
         every { doseLogRepo.getLogsForDate("2026-11-27") } returns flowOf(listOf(notificationLog))
 
-        val viewModel = DosageViewModel(userMedicineRepo, doseLogRepo, fixedClock)
+        val viewModel = DosageViewModel(userMedicineRepo, doseLogRepo, reminderScheduler, fixedClock)
 
         viewModel.uiState.test {
             // Initial empty state from stateIn
@@ -85,5 +91,38 @@ class DosageViewModelTest {
             assertEquals(DoseStatus.PENDING, state.scheduledDoses[1].status)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `marking dose TAKEN decrements quantity when enabled and resyncs reminders`() = runTest(testDispatcher) {
+        val med = UserMedicine(
+            id = "med-1",
+            listId = "list-1",
+            name = "Antibiotico",
+            quantity = 10,
+            dosageSchedule = DosageSchedule(
+                times = listOf("08:00"),
+                isActive = true,
+                decrementQuantityOnTake = true
+            )
+        )
+        val userMedicineRepo = mockk<UserMedicineRepository>(relaxed = true)
+        val doseLogRepo = mockk<DoseLogRepository>(relaxed = true)
+        val reminderScheduler = mockk<ReminderScheduler>(relaxed = true)
+        every { userMedicineRepo.getAllActiveMedicines() } returns flowOf(listOf(med))
+        every { doseLogRepo.getLogsForDate(any()) } returns flowOf(emptyList())
+        coEvery { userMedicineRepo.getMedicineById("med-1") } returns med
+        val savedSlot = slot<UserMedicine>()
+        coEvery { userMedicineRepo.insertOrUpdateMedicine(capture(savedSlot)) } returns Unit
+
+        val viewModel = DosageViewModel(userMedicineRepo, doseLogRepo, reminderScheduler, fixedClock)
+        viewModel.markDose(
+            ScheduledDoseItem(med, "08:00", "2026-11-27T08:00", DoseStatus.PENDING),
+            DoseStatus.TAKEN
+        )
+        advanceUntilIdle()
+
+        assertEquals(9, savedSlot.captured.quantity)
+        coVerify(exactly = 1) { reminderScheduler.syncMedicineReminders("med-1") }
     }
 }

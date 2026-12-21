@@ -33,6 +33,14 @@ interface AlarmGateway {
         triggerAtMillis: Long
     ): String
 
+    fun scheduleSnoozeAlarm(
+        medicineId: String,
+        medicineName: String,
+        scheduledTimeIso: String,
+        instructions: String?,
+        triggerAtMillis: Long
+    ): String
+
     fun cancelAlarmByUri(uriString: String)
 }
 
@@ -118,10 +126,40 @@ class AlarmScheduler @Inject constructor(
         return uriString
     }
 
+    override fun scheduleSnoozeAlarm(
+        medicineId: String,
+        medicineName: String,
+        scheduledTimeIso: String,
+        instructions: String?,
+        triggerAtMillis: Long
+    ): String {
+        val uriString = AlarmKeySpec.snoozeUri(medicineId, scheduledTimeIso)
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
+            action = ACTION_DOSAGE_ALARM
+            data = Uri.parse(uriString)
+            putExtra(EXTRA_TYPE, TYPE_DOSAGE)
+            putExtra(EXTRA_MEDICINE_ID, medicineId)
+            putExtra(EXTRA_MEDICINE_NAME, medicineName)
+            putExtra(EXTRA_SCHEDULED_TIME, scheduledTimeIso)
+            putExtra(EXTRA_DOSAGE_TIME, "snooze")
+            putExtra(EXTRA_INSTRUCTIONS, instructions)
+        }
+
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            AlarmKeySpec.stablePositiveId(uriString),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        setExactAlarm(triggerAtMillis, pendingIntent)
+        return uriString
+    }
+
     override fun cancelAlarmByUri(uriString: String) {
         val action = when {
             AlarmKeySpec.isExpiryUri(uriString) -> ACTION_EXPIRY_ALARM
-            AlarmKeySpec.isDosageUri(uriString) -> ACTION_DOSAGE_ALARM
+            AlarmKeySpec.isDosageUri(uriString) || AlarmKeySpec.isSnoozeUri(uriString) -> ACTION_DOSAGE_ALARM
             else -> return
         }
         val intent = Intent(context, AlarmReceiver::class.java).apply {
