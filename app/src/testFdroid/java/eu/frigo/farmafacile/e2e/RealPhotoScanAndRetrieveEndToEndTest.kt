@@ -32,6 +32,7 @@ import eu.frigo.farmafacile.data.repository.UserMedicineRepositoryImpl
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.integration.zxing.ZxingBarcodeFrameAnalyzerFactory
+import eu.frigo.farmafacile.integration.zxing.ZxingImageBarcodeDecoder
 import eu.frigo.farmafacile.integration.zxing.ZxingLuminanceDecoder
 import eu.frigo.farmafacile.presentation.screens.scanner.ScannerViewModel
 import kotlinx.coroutines.Dispatchers
@@ -295,23 +296,76 @@ class RealPhotoScanAndRetrieveEndToEndTest {
         }
 
     @Test
-    fun `E2E decodes directly from the full uncropped real photograph`() {
-        val bitmap = loadFixtureBitmap()
-        val (yPlane, w, h) = toLuminanceYPlane(bitmap)
-        val rawDecoded = decoder.decode(yPlane, w, h, rotationDegrees = 0)
-        assertNotNull("ZXing must decode at least one barcode from full uncropped real photo", rawDecoded)
-    }
+    fun `E2E onPhotoSelected decodes BOTH DataMatrix and Code 32 via PhotoBitmapLoader production path`() =
+        runTest(testDispatcher) {
+            val rawBytes = javaClass.classLoader!!
+                .getResourceAsStream("fixtures/real_box_datamatrix_code32.jpg")!!
+                .use { it.readBytes() }
+            val fullPhoto = eu.frigo.farmafacile.presentation.screens.scanner.PhotoBitmapLoader.decodeFromBytes(rawBytes)
+            assertNotNull("PhotoBitmapLoader must decode real JPEG bytes", fullPhoto)
+            assertEquals(Bitmap.Config.ARGB_8888, fullPhoto!!.config)
+
+            val scannerVm = createScannerViewModel()
+            scannerVm.onPhotoSelected(fullPhoto)
+            advanceUntilIdle()
+
+            val state = scannerVm.uiState.value
+            assertTrue("Dialog must open from full uncropped photo", state.showResultDialog)
+            assertTrue("Code 32 optical stamp must be detected alongside DataMatrix", state.isCode32Scan)
+            assertEquals("987478777", state.scannedBarcodeData?.aic)
+            assertEquals("08032472029724", state.scannedBarcodeData?.gtin)
+            assertEquals(LocalDate.of(2027, 8, 9), state.scannedBarcodeData?.expirationDate)
+            assertEquals("24I1335", state.scannedBarcodeData?.lotNumber)
+            assertEquals("PRODOTTO MINSAN A987478777", state.matchedAifaMedicine?.denominazione)
+
+            scannerVm.saveMedicine()
+            advanceUntilIdle()
+
+            val saved = userMedRepo.getMedicinesByList("home-list").first()
+            assertEquals(1, saved.size)
+            assertEquals("987478777", saved.first().aic)
+            assertEquals(LocalDate.of(2027, 8, 9), saved.first().expiryDate)
+            assertEquals("24I1335", saved.first().lotNumber)
+            assertTrue(scheduledAlarmUris.any { it.startsWith(AlarmKeySpec.medicinePrefix(saved.first().id)) })
+        }
+
+    @Test
+    fun `E2E onPhotoSelected decodes real photo even when rotated 90 degrees or downsampled`() =
+        runTest(testDispatcher) {
+            val rawBytes = javaClass.classLoader!!
+                .getResourceAsStream("fixtures/real_box_datamatrix_code32.jpg")!!
+                .use { it.readBytes() }
+            val downsampled = eu.frigo.farmafacile.presentation.screens.scanner.PhotoBitmapLoader.decodeFromBytes(
+                rawBytes,
+                maxSide = 1200
+            )!!
+            val matrix = android.graphics.Matrix().apply { postRotate(90f) }
+            val rotated90 = Bitmap.createBitmap(downsampled, 0, 0, downsampled.width, downsampled.height, matrix, true)
+
+            val scannerVm = createScannerViewModel()
+            scannerVm.onPhotoSelected(rotated90)
+            advanceUntilIdle()
+
+            val state = scannerVm.uiState.value
+            assertTrue("Must decode even when rotated 90° and downsampled", state.showResultDialog)
+            assertTrue(
+                state.scannedBarcodeData?.aic == "987478777" ||
+                    state.scannedBarcodeData?.gtin == "08032472029724"
+            )
+        }
 
     private fun createScannerViewModel(): ScannerViewModel {
         val factory: BarcodeFrameAnalyzerFactory = ZxingBarcodeFrameAnalyzerFactory()
         return ScannerViewModel(
             savedStateHandle = SavedStateHandle(mapOf("listId" to "home-list")),
             barcodeAnalyzerFactory = factory,
+            imageBarcodeDecoder = ZxingImageBarcodeDecoder(),
             barcodeClassifier = PharmaBarcodeClassifier(Gs1DataMatrixParser()),
             aifaCatalogRepository = aifaRepo,
             medicalDeviceRepository = deviceRepo,
             userMedicineRepository = userMedRepo,
-            reminderScheduler = coordinator
+            reminderScheduler = coordinator,
+            ioDispatcher = Dispatchers.Unconfined
         )
     }
 

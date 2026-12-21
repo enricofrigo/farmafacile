@@ -26,6 +26,9 @@ interface UserMedicineDao {
     @Query("SELECT * FROM user_medicines WHERE listId = :listId AND serialNumber = :serialNumber AND isDeleted = 0 LIMIT 1")
     suspend fun findActiveBySerialNumber(listId: String, serialNumber: String): UserMedicineEntity?
 
+    @Query("SELECT * FROM user_medicines WHERE aic = :aic AND isDeleted = 0 ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun findLatestByAic(aic: String): UserMedicineEntity?
+
     @Upsert
     suspend fun insertOrUpdate(medicine: UserMedicineEntity)
 

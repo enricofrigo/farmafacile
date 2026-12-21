@@ -127,11 +127,15 @@ class MedicineScanAndPaoE2ETest {
         val scannerVm = ScannerViewModel(
             savedStateHandle = SavedStateHandle(mapOf("listId" to "home-list")),
             barcodeAnalyzerFactory = FakeBarcodeFrameAnalyzerFactory(),
+            imageBarcodeDecoder = object : eu.frigo.farmafacile.core.scanner.ImageBarcodeDecoder {
+                override suspend fun decodeFromBitmap(bitmap: android.graphics.Bitmap): List<String> = emptyList()
+            },
             barcodeClassifier = PharmaBarcodeClassifier(Gs1DataMatrixParser()),
             aifaCatalogRepository = aifaRepo,
             medicalDeviceRepository = deviceRepo,
             userMedicineRepository = userMedicineRepo,
-            reminderScheduler = recordingReminderScheduler
+            reminderScheduler = recordingReminderScheduler,
+            ioDispatcher = Dispatchers.Unconfined
         )
 
         // 1. Scan Italian Code 32 optical stamp (Tachipirina AIC 012745028 -> A0D4YB4)

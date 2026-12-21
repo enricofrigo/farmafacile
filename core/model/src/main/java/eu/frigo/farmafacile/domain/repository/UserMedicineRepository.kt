@@ -8,6 +8,7 @@ interface UserMedicineRepository {
     fun getAllActiveMedicines(): Flow<List<UserMedicine>>
     suspend fun getMedicineById(id: String): UserMedicine?
     suspend fun findActiveBySerialNumber(listId: String, serialNumber: String): UserMedicine?
+    suspend fun findLatestByAic(aic: String): UserMedicine? = null
     suspend fun insertOrUpdateMedicine(medicine: UserMedicine)
     suspend fun softDeleteMedicine(id: String)
     suspend fun restoreMedicine(id: String)

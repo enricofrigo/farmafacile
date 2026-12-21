@@ -1,5 +1,6 @@
 package eu.frigo.farmafacile.presentation.screens.scanner
 
+import android.graphics.Bitmap
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,6 +10,8 @@ import eu.frigo.farmafacile.core.barcode.PharmaBarcodeClassifier
 import eu.frigo.farmafacile.core.gs1.Gs1BarcodeData
 import eu.frigo.farmafacile.core.gs1.Gs1DataMatrixParser
 import eu.frigo.farmafacile.core.scanner.BarcodeFrameAnalyzerFactory
+import eu.frigo.farmafacile.core.scanner.ImageBarcodeDecoder
+import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.model.AifaMedicine
 import eu.frigo.farmafacile.domain.model.MedicalDevice
 import eu.frigo.farmafacile.domain.model.UserMedicine
@@ -16,11 +19,13 @@ import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -28,11 +33,14 @@ import javax.inject.Inject
 
 data class ScannerUiState(
     val isScanning: Boolean = true,
+    val isProcessingPhoto: Boolean = false,
     val scannedBarcodeData: Gs1BarcodeData? = null,
     val isCode32Scan: Boolean = false,
     val duplicateSerialMedicineName: String? = null,
     val matchedAifaMedicine: AifaMedicine? = null,
     val matchedMedicalDevice: MedicalDevice? = null,
+    val aifaSuggestions: List<AifaMedicine> = emptyList(),
+    val deviceSuggestions: List<MedicalDevice> = emptyList(),
     val showResultDialog: Boolean = false,
     val manualName: String = "",
     val manualActiveIngredient: String = "",
@@ -48,11 +56,13 @@ data class ScannerUiState(
 class ScannerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     val barcodeAnalyzerFactory: BarcodeFrameAnalyzerFactory,
+    private val imageBarcodeDecoder: ImageBarcodeDecoder,
     private val barcodeClassifier: PharmaBarcodeClassifier,
     private val aifaCatalogRepository: AifaCatalogRepository,
     private val medicalDeviceRepository: MedicalDeviceRepository,
     private val userMedicineRepository: UserMedicineRepository,
-    private val reminderScheduler: ReminderScheduler
+    private val reminderScheduler: ReminderScheduler,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : ViewModel() {
 
     val listId: String = checkNotNull(savedStateHandle["listId"])
@@ -72,7 +82,98 @@ class ScannerViewModel @Inject constructor(
             return
         }
 
-        val (parsedData, isCode32) = when (classified) {
+        val (parsedData, isCode32) = toGs1AndFlag(classified, rawValue)
+        lookupAndShowResult(
+            parsedData = parsedData,
+            isCode32 = isCode32,
+            rawFallback = if (classified is ClassifiedBarcode.Unknown) rawValue else null
+        )
+    }
+
+    /**
+     * Decodes all barcodes present in a user-selected photo [bitmap] and merges complementary
+     * codes (e.g., GS1 DataMatrix with GTIN/expiry/lot + Italian Code 32 with AIC/MINSAN).
+     */
+    fun onPhotoSelected(bitmap: Bitmap) {
+        isScanningGate.set(false)
+        _uiState.update { it.copy(isScanning = false, isProcessingPhoto = true, errorMessage = null) }
+
+        viewModelScope.launch {
+            val decodeResult = runCatching {
+                withContext(ioDispatcher) {
+                    imageBarcodeDecoder.decodeFromBitmap(bitmap)
+                }
+            }
+            if (decodeResult.isFailure) {
+                isScanningGate.set(true)
+                _uiState.update {
+                    it.copy(
+                        isScanning = true,
+                        isProcessingPhoto = false,
+                        errorMessage = "Errore durante l'analisi della foto: ${decodeResult.exceptionOrNull()?.localizedMessage ?: "errore sconosciuto"}"
+                    )
+                }
+                return@launch
+            }
+            val rawBarcodes = decodeResult.getOrDefault(emptyList())
+
+            val classifiedList = rawBarcodes
+                .map { it to barcodeClassifier.classify(it) }
+                .filter { (_, c) -> c !is ClassifiedBarcode.IgnoredOpticalStampSerial }
+
+            if (classifiedList.isEmpty()) {
+                isScanningGate.set(true)
+                _uiState.update {
+                    it.copy(
+                        isScanning = true,
+                        isProcessingPhoto = false,
+                        errorMessage = "Nessun DataMatrix o codice a barre rilevato nella foto. Prova con un'immagine più nitida o ravvicinata."
+                    )
+                }
+                return@launch
+            }
+
+            val gs1Entry = classifiedList.firstOrNull { it.second is ClassifiedBarcode.Gs1DataMatrix }
+            val code32Entry = classifiedList.firstOrNull { it.second is ClassifiedBarcode.ItalianCode32Aic }
+            val eanEntry = classifiedList.firstOrNull { it.second is ClassifiedBarcode.EanOrMinsan }
+
+            val (mergedData, isCode32, rawFallback) = when {
+                gs1Entry != null -> {
+                    val gs1 = (gs1Entry.second as ClassifiedBarcode.Gs1DataMatrix).data
+                    val code32Aic = (code32Entry?.second as? ClassifiedBarcode.ItalianCode32Aic)?.aic
+                    val mergedAic = gs1.aic ?: code32Aic
+                    val merged = gs1.copy(
+                        aic = mergedAic,
+                        hasAic = mergedAic != null
+                    )
+                    Triple(merged, code32Entry != null, null)
+                }
+                code32Entry != null -> {
+                    val (data, flag) = toGs1AndFlag(code32Entry.second, code32Entry.first)
+                    Triple(data, flag, null)
+                }
+                eanEntry != null -> {
+                    val (data, flag) = toGs1AndFlag(eanEntry.second, eanEntry.first)
+                    Triple(data, flag, null)
+                }
+                else -> {
+                    val first = classifiedList.first()
+                    val (data, flag) = toGs1AndFlag(first.second, first.first)
+                    Triple(data, flag, first.first)
+                }
+            }
+
+            _uiState.update { it.copy(isProcessingPhoto = false) }
+            lookupAndShowResult(
+                parsedData = mergedData,
+                isCode32 = isCode32,
+                rawFallback = rawFallback
+            )
+        }
+    }
+
+    private fun toGs1AndFlag(classified: ClassifiedBarcode, rawValue: String): Pair<Gs1BarcodeData, Boolean> {
+        return when (classified) {
             is ClassifiedBarcode.Gs1DataMatrix -> classified.data to false
             is ClassifiedBarcode.ItalianCode32Aic -> Gs1BarcodeData(
                 rawContent = rawValue,
@@ -87,9 +188,15 @@ class ScannerViewModel @Inject constructor(
                 ) to false
             }
             is ClassifiedBarcode.Unknown -> Gs1BarcodeData(rawContent = rawValue) to false
-            is ClassifiedBarcode.IgnoredOpticalStampSerial -> return
+            is ClassifiedBarcode.IgnoredOpticalStampSerial -> Gs1BarcodeData(rawContent = rawValue) to false
         }
+    }
 
+    private fun lookupAndShowResult(
+        parsedData: Gs1BarcodeData,
+        isCode32: Boolean,
+        rawFallback: String?
+    ) {
         _uiState.update {
             it.copy(
                 isScanning = false,
@@ -161,8 +268,8 @@ class ScannerViewModel @Inject constructor(
                 }
             }
 
-            if (deviceMatch == null && classified is ClassifiedBarcode.Unknown && rawValue.isNotBlank()) {
-                deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(rawValue.trim())
+            if (deviceMatch == null && !rawFallback.isNullOrBlank()) {
+                deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(rawFallback.trim())
             }
 
             if (deviceMatch != null) {
@@ -188,11 +295,19 @@ class ScannerViewModel @Inject constructor(
                     )
                 }
             } else {
+                // 3. Local learned-barcode recall: if the user previously saved a product with this
+                //    AIC / MINSAN / GTIN (e.g. an RDM medical device), auto-prefill its details offline.
+                val previous = listOfNotNull(aic, gtin)
+                    .firstNotNullOfOrNull { code -> userMedicineRepository.findLatestByAic(code) }
+
                 _uiState.update {
                     it.copy(
                         matchedAifaMedicine = null,
                         matchedMedicalDevice = null,
                         duplicateSerialMedicineName = duplicateName,
+                        manualName = previous?.name ?: "",
+                        manualActiveIngredient = previous?.activeIngredient ?: "",
+                        manualNotes = previous?.notes ?: "",
                         showResultDialog = true
                     )
                 }
@@ -202,6 +317,59 @@ class ScannerViewModel @Inject constructor(
 
     fun onManualNameChanged(name: String) {
         _uiState.update { it.copy(manualName = name) }
+        val query = name.trim()
+        if (query.length < 3) {
+            _uiState.update { it.copy(aifaSuggestions = emptyList(), deviceSuggestions = emptyList()) }
+            return
+        }
+        viewModelScope.launch {
+            val aifaMatches = runCatching { aifaCatalogRepository.searchMedicines(query, limit = 4) }
+                .getOrDefault(emptyList())
+            val deviceMatches = runCatching { medicalDeviceRepository.searchDevices(query, limit = 4) }
+                .getOrDefault(emptyList())
+            _uiState.update {
+                if (it.manualName.trim() == query) {
+                    it.copy(aifaSuggestions = aifaMatches, deviceSuggestions = deviceMatches)
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    fun selectAifaSuggestion(medicine: AifaMedicine) {
+        _uiState.update {
+            it.copy(
+                matchedAifaMedicine = medicine,
+                matchedMedicalDevice = null,
+                aifaSuggestions = emptyList(),
+                deviceSuggestions = emptyList(),
+                manualName = medicine.denominazione,
+                manualActiveIngredient = medicine.principioAttivo ?: ""
+            )
+        }
+    }
+
+    fun selectDeviceSuggestion(device: MedicalDevice) {
+        val cndText = listOfNotNull(
+            device.fabbricante,
+            device.classificazioneCnd?.let { "CND: $it" }
+        ).joinToString(" • ")
+        val notesText = listOfNotNull(
+            device.codiceCatalogo?.let { "Cod. Fabbricante: $it" },
+            "RDM: ${device.rdmId}"
+        ).joinToString(" | ")
+        _uiState.update {
+            it.copy(
+                matchedAifaMedicine = null,
+                matchedMedicalDevice = device,
+                aifaSuggestions = emptyList(),
+                deviceSuggestions = emptyList(),
+                manualName = device.denominazioneCommerciale,
+                manualActiveIngredient = cndText,
+                manualNotes = notesText
+            )
+        }
     }
 
     fun onManualActiveIngredientChanged(ai: String) {
@@ -233,11 +401,14 @@ class ScannerViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 isScanning = true,
+                isProcessingPhoto = false,
                 scannedBarcodeData = null,
                 isCode32Scan = false,
                 duplicateSerialMedicineName = null,
                 matchedAifaMedicine = null,
                 matchedMedicalDevice = null,
+                aifaSuggestions = emptyList(),
+                deviceSuggestions = emptyList(),
                 showResultDialog = false,
                 manualName = "",
                 manualActiveIngredient = "",

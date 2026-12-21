@@ -1,9 +1,11 @@
 package eu.frigo.farmafacile.presentation.screens.scanner
 
+import android.graphics.Bitmap
 import androidx.lifecycle.SavedStateHandle
 import eu.frigo.farmafacile.core.barcode.PharmaBarcodeClassifier
 import eu.frigo.farmafacile.core.gs1.Gs1DataMatrixParser
 import eu.frigo.farmafacile.core.scanner.BarcodeFrameAnalyzerFactory
+import eu.frigo.farmafacile.core.scanner.ImageBarcodeDecoder
 import eu.frigo.farmafacile.domain.model.AifaMedicine
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
@@ -38,6 +40,7 @@ class ScannerViewModelTest {
     private lateinit var deviceRepo: MedicalDeviceRepository
     private lateinit var userMedicineRepo: UserMedicineRepository
     private lateinit var reminderScheduler: ReminderScheduler
+    private lateinit var imageBarcodeDecoder: ImageBarcodeDecoder
     private lateinit var viewModel: ScannerViewModel
 
     @Before
@@ -47,21 +50,25 @@ class ScannerViewModelTest {
         deviceRepo = mockk(relaxed = true)
         userMedicineRepo = mockk(relaxed = true)
         reminderScheduler = mockk(relaxed = true)
+        imageBarcodeDecoder = mockk(relaxed = true)
 
         coEvery { aifaRepo.getMedicineByAic(any()) } returns null
         coEvery { deviceRepo.findDeviceByCodeOrGtin(any()) } returns null
         coEvery { deviceRepo.getDeviceByCatalogCode(any()) } returns null
         coEvery { deviceRepo.getDeviceByRdmId(any()) } returns null
         coEvery { userMedicineRepo.findActiveBySerialNumber(any(), any()) } returns null
+        coEvery { imageBarcodeDecoder.decodeFromBitmap(any()) } returns emptyList()
 
         viewModel = ScannerViewModel(
             savedStateHandle = SavedStateHandle(mapOf("listId" to "list-1")),
             barcodeAnalyzerFactory = mockk<BarcodeFrameAnalyzerFactory>(relaxed = true),
+            imageBarcodeDecoder = imageBarcodeDecoder,
             barcodeClassifier = PharmaBarcodeClassifier(Gs1DataMatrixParser()),
             aifaCatalogRepository = aifaRepo,
             medicalDeviceRepository = deviceRepo,
             userMedicineRepository = userMedicineRepo,
-            reminderScheduler = reminderScheduler
+            reminderScheduler = reminderScheduler,
+            ioDispatcher = testDispatcher
         )
     }
 
@@ -165,5 +172,41 @@ class ScannerViewModelTest {
 
         assertEquals("Tachipirina 500", viewModel.uiState.value.duplicateSerialMedicineName)
         assertTrue(viewModel.uiState.value.showResultDialog)
+    }
+
+    @Test
+    fun `onPhotoSelected merges GS1 DataMatrix and Italian Code 32 found in the same photo`() = runTest(testDispatcher) {
+        val mockBitmap = mockk<Bitmap>()
+        coEvery { imageBarcodeDecoder.decodeFromBitmap(mockBitmap) } returns listOf(
+            "0108032472029724172708091024I1335",
+            "XFRGRT"
+        )
+
+        viewModel.onPhotoSelected(mockBitmap)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isProcessingPhoto)
+        assertTrue(state.showResultDialog)
+        assertTrue(state.isCode32Scan)
+        assertEquals("987478777", state.scannedBarcodeData?.aic)
+        assertEquals("08032472029724", state.scannedBarcodeData?.gtin)
+        assertEquals(LocalDate.of(2027, 8, 9), state.scannedBarcodeData?.expirationDate)
+        assertEquals("24I1335", state.scannedBarcodeData?.lotNumber)
+    }
+
+    @Test
+    fun `onPhotoSelected resumes scanning with error message when no barcode is detected`() = runTest(testDispatcher) {
+        val mockBitmap = mockk<Bitmap>()
+        coEvery { imageBarcodeDecoder.decodeFromBitmap(mockBitmap) } returns emptyList()
+
+        viewModel.onPhotoSelected(mockBitmap)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.isScanning)
+        assertFalse(state.isProcessingPhoto)
+        assertFalse(state.showResultDialog)
+        assertTrue(state.errorMessage?.contains("Nessun DataMatrix") == true)
     }
 }

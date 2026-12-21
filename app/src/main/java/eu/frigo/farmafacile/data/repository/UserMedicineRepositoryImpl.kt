@@ -41,6 +41,11 @@ class UserMedicineRepositoryImpl @Inject constructor(
             userMedicineDao.findActiveBySerialNumber(listId, serialNumber)?.toDomain(gson)
         }
 
+    override suspend fun findLatestByAic(aic: String): UserMedicine? =
+        withContext(ioDispatcher) {
+            userMedicineDao.findLatestByAic(aic)?.toDomain(gson)
+        }
+
     override suspend fun insertOrUpdateMedicine(medicine: UserMedicine) = withContext(ioDispatcher) {
         userMedicineDao.insertOrUpdate(UserMedicineEntity.fromDomain(medicine, gson))
     }

@@ -13,6 +13,9 @@ interface AifaMedicineDao {
     @Query("SELECT * FROM aifa_medicines WHERE aic = :aic LIMIT 1")
     suspend fun getByAic(aic: String): AifaMedicineEntity?
 
+    @Query("SELECT * FROM aifa_medicines WHERE aic LIKE :aic6 || '%' ORDER BY aic ASC LIMIT 1")
+    suspend fun getByAic6Prefix(aic6: String): AifaMedicineEntity?
+
     @Query("""
         SELECT * FROM aifa_medicines 
         WHERE denominazione LIKE '%' || :query || '%' 

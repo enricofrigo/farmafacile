@@ -5,6 +5,7 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import eu.frigo.farmafacile.core.scanner.BarcodeFrameAnalyzerFactory
+import eu.frigo.farmafacile.core.scanner.ImageBarcodeDecoder
 import javax.inject.Singleton
 
 @Module
@@ -16,4 +17,10 @@ abstract class MlKitScannerModule {
     abstract fun bindBarcodeFrameAnalyzerFactory(
         impl: MlKitBarcodeFrameAnalyzerFactory
     ): BarcodeFrameAnalyzerFactory
+
+    @Binds
+    @Singleton
+    abstract fun bindImageBarcodeDecoder(
+        impl: MlKitImageBarcodeDecoder
+    ): ImageBarcodeDecoder
 }

@@ -37,7 +37,13 @@ class AifaCatalogRepositoryImpl @Inject constructor(
 
     override suspend fun getMedicineByAic(aic: String): AifaMedicine? = withContext(ioDispatcher) {
         val cleanAic = aic.trim().padStart(9, '0')
-        aifaMedicineDao.getByAic(cleanAic)?.toDomain()
+        val exact = aifaMedicineDao.getByAic(cleanAic)?.toDomain()
+        if (exact != null) return@withContext exact
+        // Fallback to 6-digit COD_FARMACO prefix for Italian medicines (0XXXXXXXX)
+        if (cleanAic.length == 9 && cleanAic.startsWith("0")) {
+            return@withContext aifaMedicineDao.getByAic6Prefix(cleanAic.take(6))?.toDomain()
+        }
+        null
     }
 
     override suspend fun searchMedicines(query: String, limit: Int): List<AifaMedicine> = withContext(ioDispatcher) {

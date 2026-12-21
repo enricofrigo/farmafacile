@@ -6,6 +6,7 @@ package eu.frigo.farmafacile.presentation.screens.scanner
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
@@ -17,6 +18,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -72,6 +74,19 @@ fun ScannerScreen(
         hasCameraPermission = granted
     }
 
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val decodedBitmap = PhotoBitmapLoader.loadFromUri(context, uri)
+            if (decodedBitmap != null) {
+                viewModel.onPhotoSelected(decodedBitmap)
+            } else {
+                viewModel.onCameraError("Impossibile leggere l'immagine selezionata.")
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
             permissionLauncher.launch(Manifest.permission.CAMERA)
@@ -91,6 +106,14 @@ fun ScannerScreen(
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { photoPickerLauncher.launch("image/*") },
+                        enabled = !state.isProcessingPhoto
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = "Carica da foto")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -270,6 +293,32 @@ fun ScannerScreen(
                     Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
                         Text("Concedi Permesso")
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(onClick = { photoPickerLauncher.launch("image/*") }) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Carica da foto")
+                    }
+                }
+            }
+
+            if (state.isProcessingPhoto) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.6f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Card {
+                        Row(
+                            modifier = Modifier.padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                            Text("Analisi foto in corso...", fontWeight = FontWeight.Medium)
+                        }
+                    }
                 }
             }
 
@@ -280,6 +329,8 @@ fun ScannerScreen(
                     onManualNameChange = { viewModel.onManualNameChanged(it) },
                     onManualAiChange = { viewModel.onManualActiveIngredientChanged(it) },
                     onManualExpiryChange = { viewModel.onManualExpiryDateChanged(it) },
+                    onSelectAifaSuggestion = { viewModel.selectAifaSuggestion(it) },
+                    onSelectDeviceSuggestion = { viewModel.selectDeviceSuggestion(it) },
                     onQuantityChange = { viewModel.onQuantityChanged(it) },
                     onNotesChange = { viewModel.onNotesChanged(it) },
                     onConfirm = { viewModel.saveMedicine() },
@@ -309,6 +360,8 @@ fun ScanResultDialog(
     onManualNameChange: (String) -> Unit,
     onManualAiChange: (String) -> Unit,
     onManualExpiryChange: (LocalDate?) -> Unit,
+    onSelectAifaSuggestion: (eu.frigo.farmafacile.domain.model.AifaMedicine) -> Unit,
+    onSelectDeviceSuggestion: (eu.frigo.farmafacile.domain.model.MedicalDevice) -> Unit,
     onQuantityChange: (Int) -> Unit,
     onNotesChange: (String) -> Unit,
     onConfirm: () -> Unit,
@@ -424,9 +477,66 @@ fun ScanResultDialog(
                             value = state.manualName,
                             onValueChange = onManualNameChange,
                             label = { Text("Nome del farmaco / dispositivo *") },
+                            placeholder = { Text("Digita per cercare nei cataloghi AIFA/RDM...") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (state.aifaSuggestions.isNotEmpty() || state.deviceSuggestions.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Suggerimenti dai cataloghi offline:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                state.aifaSuggestions.forEach { suggestion ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        tonalElevation = 2.dp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onSelectAifaSuggestion(suggestion) }
+                                    ) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
+                                            Text(
+                                                text = suggestion.denominazione,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "AIFA • ${suggestion.principioAttivo ?: suggestion.descrizione}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                                state.deviceSuggestions.forEach { deviceSug ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        tonalElevation = 2.dp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onSelectDeviceSuggestion(deviceSug) }
+                                    ) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
+                                            Text(
+                                                text = deviceSug.denominazioneCommerciale,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "RDM ${deviceSug.rdmId} • ${deviceSug.fabbricante ?: ""}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         OutlinedTextField(
                             value = state.manualActiveIngredient,
                             onValueChange = onManualAiChange,
