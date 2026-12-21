@@ -472,6 +472,16 @@ fun MedicineCard(
                     }
                 }
 
+                // Dosage Reminder Quick Button (Add / Edit)
+                val hasActiveReminder = medicine.dosageSchedule?.isActive == true
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = if (hasActiveReminder) Icons.Default.NotificationsActive else Icons.Default.AlarmAdd,
+                        contentDescription = if (hasActiveReminder) "Modifica promemoria assunzione" else "Aggiungi promemoria assunzione",
+                        tint = if (hasActiveReminder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 // Delete Button
                 IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Default.DeleteOutline, contentDescription = "Elimina", tint = MaterialTheme.colorScheme.error)

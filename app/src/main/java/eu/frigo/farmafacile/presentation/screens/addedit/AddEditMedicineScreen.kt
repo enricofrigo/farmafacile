@@ -108,14 +108,6 @@ fun AddEditMedicineScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            OutlinedTextField(
-                value = state.aic,
-                onValueChange = { viewModel.onAicChanged(it) },
-                label = { Text("Codice AIC (9 cifre)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
             // Expiry Date Picker Field (java.time native)
             val today = remember { LocalDate.now() }
             val datePickerDialog = DatePickerDialog(
@@ -241,23 +233,6 @@ fun AddEditMedicineScreen(
                         }
                     }
                 }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = state.lotNumber,
-                    onValueChange = { viewModel.onLotChanged(it) },
-                    label = { Text("Lotto") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = state.serialNumber,
-                    onValueChange = { viewModel.onSerialChanged(it) },
-                    label = { Text("Seriale") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
             }
 
             // Quantity stepper

@@ -278,11 +278,6 @@ class ScannerViewModel @Inject constructor(
                     deviceMatch.classificazioneCnd?.let { "CND: $it" }
                 ).joinToString(" • ")
 
-                val notesText = listOfNotNull(
-                    deviceMatch.codiceCatalogo?.let { "Cod. Fabbricante: $it" },
-                    "RDM: ${deviceMatch.rdmId}"
-                ).joinToString(" | ")
-
                 _uiState.update {
                     it.copy(
                         matchedAifaMedicine = null,
@@ -290,7 +285,7 @@ class ScannerViewModel @Inject constructor(
                         duplicateSerialMedicineName = duplicateName,
                         manualName = deviceMatch.denominazioneCommerciale,
                         manualActiveIngredient = cndText,
-                        manualNotes = notesText,
+                        manualNotes = "",
                         showResultDialog = true
                     )
                 }
@@ -355,10 +350,6 @@ class ScannerViewModel @Inject constructor(
             device.fabbricante,
             device.classificazioneCnd?.let { "CND: $it" }
         ).joinToString(" • ")
-        val notesText = listOfNotNull(
-            device.codiceCatalogo?.let { "Cod. Fabbricante: $it" },
-            "RDM: ${device.rdmId}"
-        ).joinToString(" | ")
         _uiState.update {
             it.copy(
                 matchedAifaMedicine = null,
@@ -367,7 +358,7 @@ class ScannerViewModel @Inject constructor(
                 deviceSuggestions = emptyList(),
                 manualName = device.denominazioneCommerciale,
                 manualActiveIngredient = cndText,
-                manualNotes = notesText
+                manualNotes = ""
             )
         }
     }
