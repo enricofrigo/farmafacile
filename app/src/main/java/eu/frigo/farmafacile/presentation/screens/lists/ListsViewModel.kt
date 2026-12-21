@@ -3,7 +3,7 @@ package eu.frigo.farmafacile.presentation.screens.lists
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import eu.frigo.farmafacile.core.utils.ExpiryUrgencyCalculator
+import eu.frigo.farmafacile.core.utils.EffectiveExpiryCalculator
 import eu.frigo.farmafacile.core.utils.ExpiryUrgencyLevel
 import eu.frigo.farmafacile.domain.model.MedicineList
 import eu.frigo.farmafacile.domain.model.SyncProgress
@@ -33,6 +33,8 @@ data class ListWithStats(
 
 data class ListsUiState(
     val lists: List<ListWithStats> = emptyList(),
+    val isCatalogNeverDownloaded: Boolean = false,
+    val isCatalogBannerDismissed: Boolean = false,
     val isCatalogOutdated: Boolean = false,
     val isCatalogSyncing: Boolean = false,
     val catalogSyncProgress: SyncProgress? = null,
@@ -60,12 +62,30 @@ class ListsViewModel @Inject constructor(
         listRepository.getAllLists(),
         userMedicineRepository.getAllActiveMedicines(),
         aifaCatalogRepository.getCatalogTotalCount(),
-        medicalDeviceRepository.getDevicesTotalCount()
-    ) { state, lists, medicines, catalogCount, devicesCount ->
+        medicalDeviceRepository.getDevicesTotalCount(),
+        aifaCatalogRepository.getCatalogLastUpdatedTimestamp(),
+        medicalDeviceRepository.getDevicesLastUpdatedTimestamp(),
+        settingsRepository.isCatalogBannerDismissed()
+    ) { params ->
+        val state = params[0] as ListsUiState
+        @Suppress("UNCHECKED_CAST")
+        val lists = params[1] as List<MedicineList>
+        @Suppress("UNCHECKED_CAST")
+        val medicines = params[2] as List<eu.frigo.farmafacile.domain.model.UserMedicine>
+        val catalogCount = params[3] as Int
+        val devicesCount = params[4] as Int
+        val aifaLastUpdated = params[5] as? Long
+        val devicesLastUpdated = params[6] as? Long
+        val bannerDismissed = params[7] as Boolean
+
         val listsWithStats = lists.map { list ->
             val listMeds = medicines.filter { it.listId == list.id }
-            val expired = listMeds.count { ExpiryUrgencyCalculator.calculate(it.expiryDate).level == ExpiryUrgencyLevel.EXPIRED }
-            val critical = listMeds.count { ExpiryUrgencyCalculator.calculate(it.expiryDate).level == ExpiryUrgencyLevel.CRITICAL }
+            val expired = listMeds.count {
+                EffectiveExpiryCalculator.calculate(it.expiryDate, it.openedDate, it.paoDays).status.level == ExpiryUrgencyLevel.EXPIRED
+            }
+            val critical = listMeds.count {
+                EffectiveExpiryCalculator.calculate(it.expiryDate, it.openedDate, it.paoDays).status.level == ExpiryUrgencyLevel.CRITICAL
+            }
             ListWithStats(
                 list = list,
                 totalCount = listMeds.size,
@@ -73,23 +93,30 @@ class ListsViewModel @Inject constructor(
                 criticalCount = critical
             )
         }
+
+        val neverDownloaded = aifaLastUpdated == null && devicesLastUpdated == null
+        val outdatedThresholdMs = 45L * 24 * 60 * 60 * 1000
+        val now = System.currentTimeMillis()
+        val aifaOutdated = aifaLastUpdated != null && (now - aifaLastUpdated > outdatedThresholdMs)
+        val devicesOutdated = devicesLastUpdated != null && (now - devicesLastUpdated > outdatedThresholdMs)
+
         state.copy(
             lists = listsWithStats,
             catalogTotalCount = catalogCount,
-            devicesTotalCount = devicesCount
+            devicesTotalCount = devicesCount,
+            isCatalogNeverDownloaded = neverDownloaded,
+            isCatalogBannerDismissed = bannerDismissed,
+            isCatalogOutdated = aifaOutdated || devicesOutdated
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ListsUiState())
 
     init {
-        checkCatalogAge()
         ensureDefaultListOnce()
     }
 
-    private fun checkCatalogAge() {
+    fun dismissCatalogBanner() {
         viewModelScope.launch {
-            val aifaOutdated = aifaCatalogRepository.isCatalogOutdated(45)
-            val devicesOutdated = medicalDeviceRepository.isDevicesOutdated(45)
-            _uiState.update { it.copy(isCatalogOutdated = (aifaOutdated || devicesOutdated)) }
+            settingsRepository.setCatalogBannerDismissed(true)
         }
     }
 

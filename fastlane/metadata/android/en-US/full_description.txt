@@ -1,0 +1,9 @@
+FarmaFacile is a 100% local, privacy-first Android app for managing your home medicine cabinet and medical devices.
+
+Key features:
+- Barcode & DataMatrix Scanning: scan GS1 DataMatrix, Italian Optical Stamp (Code 32 / Bollino Ottico), and pharmaceutical/UDI barcodes with automatic extraction of GTIN, AIC, batch number, serial number, and expiry date.
+- Opt-in Offline Catalogs: optionally download a local offline copy of the Italian AIFA medicines catalog and the Ministry of Health Medical Devices Registry (RDM) for instant lookup without sending personal data online.
+- Multiple Lists & Stock Tracking: organize products into custom lists (e.g. Home, Travel), monitor quantities, track Period After Opening (PAO), and see visual expiry urgency badges.
+- Reliable Reminders: configurable expiry alerts and daily dosage reminders with interactive notifications (Taken / Snooze / Skip) and lock-screen privacy.
+- Package Leaflets: quick, safe access to official AIFA package leaflets.
+- Privacy by Design: all personal data stays exclusively on your device, with no cloud tracking, no ads, and explicit local JSON backup/restore.

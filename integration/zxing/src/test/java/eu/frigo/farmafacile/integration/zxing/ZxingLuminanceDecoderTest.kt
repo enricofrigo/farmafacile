@@ -3,6 +3,7 @@ package eu.frigo.farmafacile.integration.zxing
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.common.BitMatrix
 import com.google.zxing.datamatrix.DataMatrixWriter
+import com.google.zxing.oned.Code39Writer
 import com.google.zxing.oned.EAN13Writer
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -38,6 +39,16 @@ class ZxingLuminanceDecoderTest {
             }
         }
         assertEquals(ean13, decoder.decode(rotatedInput, height, width, rotationDegrees = 90))
+    }
+
+    @Test
+    fun `decodes Italian optical stamp Code 39 (Code 32) centered in ROI`() {
+        val code32 = "0D4YB4"
+        val matrix = Code39Writer().encode(code32, BarcodeFormat.CODE_39, 260, 100)
+        // Larger quiet zone simulates a barcode centered inside a camera frame (tested via central ROI pass)
+        val (yPlane, width, height) = matrixToQuietZoneLuminance(matrix, quietZone = 60)
+
+        assertEquals(code32, decoder.decode(yPlane, width, height, rotationDegrees = 0))
     }
 
     private fun matrixToQuietZoneLuminance(

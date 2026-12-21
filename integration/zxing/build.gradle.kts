@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "eu.frigo.farmafacile.integration.zxing"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26

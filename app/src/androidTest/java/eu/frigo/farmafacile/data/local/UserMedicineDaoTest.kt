@@ -206,4 +206,51 @@ class UserMedicineDaoTest {
         assertEquals(2, activeMeds.size)
         assertEquals(setOf("med-1", "med-2"), activeMeds.map { it.id }.toSet())
     }
+
+    @Test
+    fun testFindActiveBySerialNumberAndPaoPersistence() = runBlocking {
+        val list = MedicineListEntity(
+            id = "list-1",
+            name = "Casa",
+            description = null,
+            isShared = false,
+            driveFileId = null,
+            driveFolderName = null,
+            createdAt = 1000L,
+            updatedAt = 1000L
+        )
+        listDao.insertOrUpdate(list)
+
+        val med = UserMedicineEntity(
+            id = "med-pao",
+            listId = "list-1",
+            name = "Collirio",
+            activeIngredient = "Ipromellosa",
+            aic = "012745028",
+            expiryDate = "2028-12-31",
+            openedDate = "2026-12-15",
+            paoDays = 30,
+            lotNumber = "L1",
+            serialNumber = "SN-UNIQUE-42",
+            quantity = 1,
+            notes = null,
+            leafletUrl = null,
+            dosageScheduleJson = null,
+            isManualEntry = false,
+            isDeleted = false,
+            createdAt = 1000L,
+            updatedAt = 1000L
+        )
+        medicineDao.insertOrUpdate(med)
+
+        val found = medicineDao.findActiveBySerialNumber("list-1", "SN-UNIQUE-42")
+        assertNotNull(found)
+        assertEquals("2026-12-15", found?.openedDate)
+        assertEquals(30, found?.paoDays)
+
+        // Soft-deleted medicine must no longer be matched as duplicate
+        medicineDao.softDelete("med-pao", 2000L)
+        val afterDelete = medicineDao.findActiveBySerialNumber("list-1", "SN-UNIQUE-42")
+        assertEquals(null, afterDelete)
+    }
 }

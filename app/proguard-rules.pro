@@ -19,3 +19,8 @@
 # Keep domain models serialized/deserialized via Gson (field names are JSON keys)
 -keep class eu.frigo.farmafacile.domain.model.UserMedicine { *; }
 -keep class eu.frigo.farmafacile.domain.model.DosageSchedule { *; }
+
+# ---------------- Dual-Flavor (fdroid vs play) ----------------
+# Suppress R8 warnings for play-only classes when minifying fdroidRelease
+-dontwarn com.google.android.gms.**
+-dontwarn com.google.mlkit.**

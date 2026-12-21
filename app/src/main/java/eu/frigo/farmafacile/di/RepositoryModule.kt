@@ -15,12 +15,14 @@ import eu.frigo.farmafacile.data.repository.MedicalDeviceRepositoryImpl
 import eu.frigo.farmafacile.data.repository.MedicineListRepositoryImpl
 import eu.frigo.farmafacile.data.repository.SettingsRepositoryImpl
 import eu.frigo.farmafacile.data.repository.UserMedicineRepositoryImpl
+import eu.frigo.farmafacile.data.worker.WorkManagerCatalogSyncScheduler
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.DoseLogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.MedicineListRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
+import eu.frigo.farmafacile.domain.scheduler.CatalogSyncScheduler
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import javax.inject.Singleton
 
@@ -63,4 +65,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindReminderScheduler(impl: ReminderCoordinator): ReminderScheduler
+
+    @Binds
+    @Singleton
+    abstract fun bindCatalogSyncScheduler(impl: WorkManagerCatalogSyncScheduler): CatalogSyncScheduler
 }

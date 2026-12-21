@@ -3,6 +3,7 @@ package eu.frigo.farmafacile.presentation.screens.addedit
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,8 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.frigo.farmafacile.core.utils.EffectiveExpiryCalculator
 import java.time.LocalDate
-import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -29,6 +30,7 @@ fun AddEditMedicineScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.saveSuccess) {
         if (state.saveSuccess) {
@@ -36,7 +38,14 @@ fun AddEditMedicineScreen(
         }
     }
 
+    LaunchedEffect(state.anotherBoxSavedMessage) {
+        val msg = state.anotherBoxSavedMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearAnotherBoxMessage()
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -100,16 +109,16 @@ fun AddEditMedicineScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Expiry Date Picker Field
-            val calendar = Calendar.getInstance()
+            // Expiry Date Picker Field (java.time native)
+            val today = remember { LocalDate.now() }
             val datePickerDialog = DatePickerDialog(
                 context,
                 { _, year, month, dayOfMonth ->
                     viewModel.onExpiryDateChanged(LocalDate.of(year, month + 1, dayOfMonth))
                 },
-                state.expiryDate?.year ?: calendar.get(Calendar.YEAR),
-                state.expiryDate?.let { it.monthValue - 1 } ?: calendar.get(Calendar.MONTH),
-                state.expiryDate?.dayOfMonth ?: calendar.get(Calendar.DAY_OF_MONTH)
+                state.expiryDate?.year ?: today.year,
+                (state.expiryDate?.monthValue ?: today.monthValue) - 1,
+                state.expiryDate?.dayOfMonth ?: today.dayOfMonth
             )
 
             OutlinedTextField(
@@ -126,6 +135,106 @@ fun AddEditMedicineScreen(
                     .fillMaxWidth()
                     .clickable { datePickerDialog.show() }
             )
+
+            // Period After Opening (PAO) Section
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Validità dopo apertura (PAO)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Utile per colliri, sciroppi, creme e antibiotici ricostituiti",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (state.openedDate == null) {
+                            FilledTonalButton(onClick = { viewModel.markOpenedToday() }) {
+                                Text("Aperto oggi")
+                            }
+                        } else {
+                            TextButton(onClick = { viewModel.clearOpenedState() }) {
+                                Text("Rimuovi")
+                            }
+                        }
+                    }
+
+                    if (state.openedDate != null) {
+                        val openedPicker = DatePickerDialog(
+                            context,
+                            { _, year, month, dayOfMonth ->
+                                viewModel.onOpenedDateChanged(LocalDate.of(year, month + 1, dayOfMonth))
+                            },
+                            state.openedDate!!.year,
+                            state.openedDate!!.monthValue - 1,
+                            state.openedDate!!.dayOfMonth
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Aperto il: ${state.openedDate}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            TextButton(onClick = { openedPicker.show() }) {
+                                Text("Cambia data")
+                            }
+                        }
+
+                        Text("Durata dopo apertura:", style = MaterialTheme.typography.labelMedium)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(7 to "7 gg", 15 to "15 gg", 30 to "30 gg", 60 to "60 gg", 90 to "90 gg", 180 to "6 mesi").forEach { (days, label) ->
+                                FilterChip(
+                                    selected = state.paoDays == days,
+                                    onClick = { viewModel.onPaoDaysChanged(days) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+
+                        val effective = EffectiveExpiryCalculator.calculate(
+                            packageExpiryDate = state.expiryDate,
+                            openedDate = state.openedDate,
+                            paoDays = state.paoDays
+                        )
+                        effective.effectiveExpiryDate?.let { effDate ->
+                            Text(
+                                text = if (effective.isPaoDriven)
+                                    "Scadenza effettiva (da PAO): $effDate"
+                                else
+                                    "Scadenza effettiva (confezione): $effDate",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -254,6 +363,16 @@ fun AddEditMedicineScreen(
                 } else {
                     Text("Salva Farmaco", fontWeight = FontWeight.Bold)
                 }
+            }
+
+            OutlinedButton(
+                onClick = { viewModel.saveAndAddAnotherBox() },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !state.isSaving
+            ) {
+                Icon(Icons.Default.LibraryAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("+ Salva e aggiungi altra confezione / lotto")
             }
         }
     }

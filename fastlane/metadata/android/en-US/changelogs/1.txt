@@ -1,0 +1,6 @@
+Initial release of FarmaFacile (v1.0.0):
+- GS1 DataMatrix, Code 32 (Italian Optical Stamp), and UDI barcode scanning
+- Optional offline AIFA medicines and RDM medical devices catalogs
+- Multiple custom lists, expiry & PAO tracking, and package leaflet access
+- Expiry and dosage reminders with interactive notifications
+- 100% local storage with explicit JSON backup and restore

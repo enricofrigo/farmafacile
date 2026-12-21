@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,20 +8,51 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+val hasPlaySigning = keystorePropertiesFile.exists() &&
+    !keystoreProperties.getProperty("storeFile").isNullOrBlank()
+val hasFossSigning = keystorePropertiesFile.exists() &&
+    !keystoreProperties.getProperty("fossStoreFile").isNullOrBlank()
+
 android {
     namespace = "eu.frigo.farmafacile"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "eu.frigo.farmafacile"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "eu.frigo.farmafacile.HiltTestRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        if (hasPlaySigning) {
+            create("playRelease") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+        if (hasFossSigning) {
+            create("fossRelease") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("fossStoreFile"))
+                storePassword = keystoreProperties.getProperty("fossStorePassword")
+                keyAlias = keystoreProperties.getProperty("fossKeyAlias")
+                keyPassword = keystoreProperties.getProperty("fossKeyPassword")
+            }
         }
     }
 
@@ -33,17 +66,26 @@ android {
             )
         }
         debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
             isMinifyEnabled = false
         }
     }
 
-    flavorDimensions += "distribution"
+    flavorDimensions += "store"
     productFlavors {
-        create("foss") {
-            dimension = "distribution"
+        create("fdroid") {
+            dimension = "store"
+            versionNameSuffix = "-fdroid"
+            if (hasFossSigning) {
+                signingConfig = signingConfigs.getByName("fossRelease")
+            }
         }
-        create("gplay") {
-            dimension = "distribution"
+        create("play") {
+            dimension = "store"
+            if (hasPlaySigning) {
+                signingConfig = signingConfigs.getByName("playRelease")
+            }
         }
     }
 
@@ -67,6 +109,10 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -85,8 +131,8 @@ ksp {
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:scanner"))
-    "fossImplementation"(project(":integration:zxing"))
-    "gplayImplementation"(project(":integration:mlkit"))
+    "fdroidImplementation"(project(":integration:zxing"))
+    "playImplementation"(project(":integration:mlkit"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
@@ -122,7 +168,7 @@ dependencies {
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
 
-    // CameraX (barcode engine provided via :core:scanner + :integration:mlkit)
+    // CameraX (barcode engine provided via :core:scanner + flavor integration)
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
@@ -139,18 +185,27 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Testing
+    // Unit & Component Testing (JVM + Robolectric + MockWebServer)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.mockk)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.okhttp.mockwebserver)
 
+    // Instrumented & End-to-End Testing
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.hilt.android.testing)
+    kspAndroidTest(libs.hilt.compiler)
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

@@ -45,6 +45,10 @@ class AifaCatalogSyncWorker @AssistedInject constructor(
                 syncRequest
             )
         }
+
+        fun cancelMonthlySync(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+        }
     }
 
     override suspend fun doWork(): Result {

@@ -4,8 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import eu.frigo.farmafacile.core.utils.EffectiveExpiryCalculator
+import eu.frigo.farmafacile.core.utils.EffectiveExpiryResult
 import eu.frigo.farmafacile.core.utils.ExpiryStatus
-import eu.frigo.farmafacile.core.utils.ExpiryUrgencyCalculator
 import eu.frigo.farmafacile.core.utils.ExpiryUrgencyLevel
 import eu.frigo.farmafacile.domain.model.MedicineList
 import eu.frigo.farmafacile.domain.model.UserMedicine
@@ -21,11 +22,13 @@ import kotlinx.coroutines.launch
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.LocalDate
 import javax.inject.Inject
 
 enum class FilterUrgency {
     ALL,
     CRITICAL_AND_EXPIRED,
+    OPENED_PAO,
     WARNING_30_90,
     GOOD_OVER_90
 }
@@ -38,7 +41,12 @@ sealed class LeafletResolution {
 
 data class MedicineItemUi(
     val medicine: UserMedicine,
-    val expiryStatus: ExpiryStatus
+    val expiryStatus: ExpiryStatus,
+    val effectiveExpiry: EffectiveExpiryResult = EffectiveExpiryCalculator.calculate(
+        medicine.expiryDate,
+        medicine.openedDate,
+        medicine.paoDays
+    )
 )
 
 data class ListDetailUiState(
@@ -85,9 +93,15 @@ class ListDetailViewModel @Inject constructor(
         val error = params[5] as? String
 
         val items = medicines.map { med ->
+            val effective = EffectiveExpiryCalculator.calculate(
+                packageExpiryDate = med.expiryDate,
+                openedDate = med.openedDate,
+                paoDays = med.paoDays
+            )
             MedicineItemUi(
                 medicine = med,
-                expiryStatus = ExpiryUrgencyCalculator.calculate(med.expiryDate)
+                expiryStatus = effective.status,
+                effectiveExpiry = effective
             )
         }
 
@@ -102,6 +116,7 @@ class ListDetailViewModel @Inject constructor(
                 FilterUrgency.CRITICAL_AND_EXPIRED ->
                     item.expiryStatus.level == ExpiryUrgencyLevel.EXPIRED ||
                         item.expiryStatus.level == ExpiryUrgencyLevel.CRITICAL
+                FilterUrgency.OPENED_PAO -> item.medicine.openedDate != null
                 FilterUrgency.WARNING_30_90 -> item.expiryStatus.level == ExpiryUrgencyLevel.WARNING
                 FilterUrgency.GOOD_OVER_90 -> item.expiryStatus.level == ExpiryUrgencyLevel.GOOD
             }
@@ -157,6 +172,19 @@ class ListDetailViewModel @Inject constructor(
 
     fun clearRecentlyDeleted() {
         _recentlyDeletedMedicine.value = null
+    }
+
+    fun markOpenedToday(medicine: UserMedicine, defaultPaoDays: Int = 30) {
+        viewModelScope.launch {
+            userMedicineRepository.insertOrUpdateMedicine(
+                medicine.copy(
+                    openedDate = LocalDate.now(),
+                    paoDays = medicine.paoDays ?: defaultPaoDays,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            reminderScheduler.syncMedicineReminders(medicine.id)
+        }
     }
 
     fun updateQuantity(medicine: UserMedicine, delta: Int) {

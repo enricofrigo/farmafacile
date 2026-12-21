@@ -14,7 +14,7 @@ class Gs1DataMatrixParser {
 
     companion object {
         const val GS_CHAR = '\u001D' // ASCII 29 Group Separator
-        private val SYMBOLOGY_IDENTIFIER_REGEX = Regex("^\\][dDeE][0-9]")
+        private val SYMBOLOGY_IDENTIFIER_REGEX = Regex("^\\][cCdDeEqQ][0-9]")
         private val BRACKETED_AI_REGEX = Regex("\\((\\d{2,4})\\)")
 
         /**
@@ -115,6 +115,8 @@ class Gs1DataMatrixParser {
         var serial: String? = null
         var aic: String? = null
         var manufacturerCode: String? = null
+        var nhrn: String? = null
+        var nhrnAi: String? = null
 
         val tokens = input.split('(').filter { it.isNotBlank() }
         for (token in tokens) {
@@ -129,6 +131,10 @@ class Gs1DataMatrixParser {
                 "10" -> lot = value.take(20)
                 "21" -> serial = value.take(20)
                 "716" -> aic = value.take(9)
+                "710", "711", "712", "713", "714", "715" -> {
+                    nhrnAi = ai
+                    nhrn = value.take(20)
+                }
                 "240" -> manufacturerCode = value.take(30)
                 "241" -> if (manufacturerCode == null) manufacturerCode = value.take(30)
             }
@@ -141,7 +147,9 @@ class Gs1DataMatrixParser {
             lotNumber = lot,
             serialNumber = serial,
             gtin = gtin,
-            manufacturerCode = manufacturerCode
+            manufacturerCode = manufacturerCode,
+            nhrn = nhrn,
+            nhrnAi = nhrnAi
         )
     }
 
@@ -155,6 +163,8 @@ class Gs1DataMatrixParser {
         var serial: String? = null
         var aic: String? = null
         var manufacturerCode: String? = null
+        var nhrn: String? = null
+        var nhrnAi: String? = null
 
         var index = 0
         val length = input.length
@@ -200,6 +210,10 @@ class Gs1DataMatrixParser {
                     "21" -> serial = value
                     "240" -> manufacturerCode = value
                     "241" -> if (manufacturerCode == null) manufacturerCode = value
+                    "710", "711", "712", "713", "714", "715" -> {
+                        nhrnAi = match.ai
+                        nhrn = value
+                    }
                 }
                 index = if (nextGs != -1) nextGs + 1 else valueStart + value.length
             }
@@ -212,7 +226,9 @@ class Gs1DataMatrixParser {
             lotNumber = lot,
             serialNumber = serial,
             gtin = gtin,
-            manufacturerCode = manufacturerCode
+            manufacturerCode = manufacturerCode,
+            nhrn = nhrn,
+            nhrnAi = nhrnAi
         )
     }
 

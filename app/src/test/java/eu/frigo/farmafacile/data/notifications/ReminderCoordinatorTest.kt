@@ -158,6 +158,31 @@ class ReminderCoordinatorTest {
         assertTrue(fakeStore.getScheduledUris().all { it.startsWith(AlarmKeySpec.medicinePrefix("med-2")) })
     }
 
+    @Test
+    fun `reconcileAll schedules expiry alarms based on shorter PAO date when opened`() = runTest {
+        // Package expires in 2028, but opened on 2026-11-20 with PAO 30 days -> PAO expiry is 2026-12-20
+        val med = sampleMedicine(
+            id = "med-pao",
+            expiryDate = LocalDate.of(2028, 12, 31),
+            dosageTimes = emptyList()
+        ).copy(
+            openedDate = LocalDate.of(2026, 11, 20),
+            paoDays = 30
+        )
+        every { userMedicineRepository.getAllActiveMedicines() } returns flowOf(listOf(med))
+
+        coordinator.reconcileAll()
+
+        // From 2026-11-27T08:00Z, PAO expiry 2026-12-20 is 23 days away:
+        // 30-day reminder (2026-11-20) is in the past; 15, 7, 0 day reminders must be scheduled!
+        val expected = setOf(
+            AlarmKeySpec.expiryUri("med-pao", 15),
+            AlarmKeySpec.expiryUri("med-pao", 7),
+            AlarmKeySpec.expiryUri("med-pao", 0)
+        )
+        assertEquals(expected, fakeStore.getScheduledUris())
+    }
+
     private fun sampleMedicine(
         id: String,
         expiryDate: LocalDate?,

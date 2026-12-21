@@ -33,7 +33,8 @@ class ZxingLuminanceDecoder {
                 BarcodeFormat.ITF
             ),
             DecodeHintType.TRY_HARDER to true,
-            DecodeHintType.ALSO_INVERTED to true
+            DecodeHintType.ALSO_INVERTED to true,
+            DecodeHintType.ASSUME_GS1 to true
         )
         setHints(hints)
     }
@@ -53,7 +54,29 @@ class ZxingLuminanceDecoder {
             else -> Triple(yPlane, width, height)
         }
 
-        val source = PlanarYUVLuminanceSource(
+        // Pass 1: High-priority central ROI crop (70% of frame) for fast DataMatrix & Code 32 decoding
+        if (w >= 64 && h >= 64) {
+            val roiW = (w * 7) / 10
+            val roiH = (h * 7) / 10
+            val left = (w - roiW) / 2
+            val top = (h - roiH) / 2
+            val roiSource = PlanarYUVLuminanceSource(
+                data,
+                w,
+                h,
+                left,
+                top,
+                roiW,
+                roiH,
+                false
+            )
+            val roiResult = tryDecode(BinaryBitmap(HybridBinarizer(roiSource)))
+                ?: tryDecode(BinaryBitmap(GlobalHistogramBinarizer(roiSource)))
+            if (roiResult != null) return roiResult
+        }
+
+        // Pass 2: Full-frame fallback
+        val fullSource = PlanarYUVLuminanceSource(
             data,
             w,
             h,
@@ -64,8 +87,8 @@ class ZxingLuminanceDecoder {
             false
         )
 
-        return tryDecode(BinaryBitmap(HybridBinarizer(source)))
-            ?: tryDecode(BinaryBitmap(GlobalHistogramBinarizer(source)))
+        return tryDecode(BinaryBitmap(HybridBinarizer(fullSource)))
+            ?: tryDecode(BinaryBitmap(GlobalHistogramBinarizer(fullSource)))
     }
 
     private fun tryDecode(bitmap: BinaryBitmap): String? {

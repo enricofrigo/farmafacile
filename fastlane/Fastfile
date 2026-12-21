@@ -1,0 +1,106 @@
+default_platform(:android)
+
+platform :android do
+  desc "Run all unit and component tests across all modules and flavors (fdroid & play)"
+  lane :test do
+    gradle(
+      tasks: [
+        ":core:model:test",
+        ":integration:zxing:testDebugUnitTest",
+        ":app:testFdroidDebugUnitTest",
+        ":app:testPlayDebugUnitTest"
+      ]
+    )
+  end
+
+  desc "Verify that the F-Droid flavor has zero proprietary Google dependencies (GMS, ML Kit, Firebase)"
+  lane :verify_foss do
+    %w[fdroidDebugRuntimeClasspath fdroidReleaseRuntimeClasspath].each do |config|
+      UI.message("Checking #{config} for proprietary Google dependencies...")
+      output = gradle(
+        task: ":app:dependencies",
+        flags: "--configuration #{config}",
+        print_command_output: false
+      )
+      if output.match?(/com\.google\.(android\.gms|mlkit|firebase)/)
+        UI.user_error!("Proprietary Google dependency found in #{config}!")
+      end
+    end
+    UI.success("F-Droid classpath is 100% FOSS-clean.")
+  end
+
+  desc "Run Android Lint on the fdroid flavor"
+  lane :lint do
+    gradle(task: ":app:lintFdroidDebug")
+  end
+
+  desc "Run full local verification (unit tests, FOSS classpath check, and lint)"
+  lane :check do
+    test
+    verify_foss
+    lint
+  end
+
+  desc "Build release APK for F-Droid (with FOSS classpath verification)"
+  lane :build_fdroid do
+    verify_foss
+    gradle(task: ":app:assembleFdroidRelease")
+  end
+
+  desc "Build release AAB (and optionally APK) for Google Play"
+  lane :build_play do |options|
+    gradle(task: ":app:bundlePlayRelease")
+    gradle(task: ":app:assemblePlayRelease") if options[:apk]
+  end
+
+  desc "Deploy Play release bundle to Google Play Internal testing track"
+  lane :deploy_internal do |options|
+    gradle(task: ":app:bundlePlayRelease")
+    upload_to_play_store(
+      track: "internal",
+      release_status: options[:release_status] || "draft",
+      aab: "app/build/outputs/bundle/playRelease/app-play-release.aab",
+      skip_upload_metadata: options.fetch(:skip_metadata, true),
+      skip_upload_images: options.fetch(:skip_images, true),
+      skip_upload_screenshots: options.fetch(:skip_screenshots, true)
+    )
+  end
+
+  desc "Deploy Play release bundle to Google Play Beta track"
+  lane :deploy_beta do |options|
+    gradle(task: ":app:bundlePlayRelease")
+    upload_to_play_store(
+      track: "beta",
+      release_status: options[:release_status] || "completed",
+      aab: "app/build/outputs/bundle/playRelease/app-play-release.aab",
+      skip_upload_metadata: options.fetch(:skip_metadata, false),
+      skip_upload_images: options.fetch(:skip_images, true),
+      skip_upload_screenshots: options.fetch(:skip_screenshots, true)
+    )
+  end
+
+  desc "Deploy Play release bundle to Google Play Production track"
+  lane :deploy_production do |options|
+    gradle(task: ":app:bundlePlayRelease")
+    upload_params = {
+      track: "production",
+      release_status: options[:release_status] || "completed",
+      aab: "app/build/outputs/bundle/playRelease/app-play-release.aab",
+      skip_upload_metadata: options.fetch(:skip_metadata, false),
+      skip_upload_images: options.fetch(:skip_images, true),
+      skip_upload_screenshots: options.fetch(:skip_screenshots, true)
+    }
+    upload_params[:rollout] = options[:rollout].to_s if options[:rollout]
+    upload_to_play_store(upload_params)
+  end
+
+  desc "Upload store listing metadata and changelogs to Google Play without uploading a new binary"
+  lane :upload_metadata do |options|
+    upload_to_play_store(
+      skip_upload_apk: true,
+      skip_upload_aab: true,
+      skip_upload_images: options.fetch(:skip_images, false),
+      skip_upload_screenshots: options.fetch(:skip_screenshots, false)
+    )
+  end
+end

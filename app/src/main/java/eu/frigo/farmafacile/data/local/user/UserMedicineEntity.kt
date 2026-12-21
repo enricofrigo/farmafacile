@@ -22,7 +22,8 @@ import java.time.LocalDate
     indices = [
         Index(value = ["listId"]),
         Index(value = ["aic"]),
-        Index(value = ["expiryDate"])
+        Index(value = ["expiryDate"]),
+        Index(value = ["serialNumber"])
     ]
 )
 data class UserMedicineEntity(
@@ -32,6 +33,8 @@ data class UserMedicineEntity(
     val activeIngredient: String?,
     val aic: String?,
     val expiryDate: String?, // ISO-8601 YYYY-MM-DD
+    val openedDate: String? = null, // ISO-8601 YYYY-MM-DD
+    val paoDays: Int? = null,
     val lotNumber: String?,
     val serialNumber: String?,
     val quantity: Int,
@@ -45,6 +48,7 @@ data class UserMedicineEntity(
 ) {
     fun toDomain(gson: Gson = Gson()): UserMedicine {
         val parsedExpiry = expiryDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val parsedOpened = openedDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val parsedSchedule = dosageScheduleJson?.let {
             runCatching { gson.fromJson(it, DosageSchedule::class.java) }.getOrNull()
         }
@@ -55,6 +59,8 @@ data class UserMedicineEntity(
             activeIngredient = activeIngredient,
             aic = aic,
             expiryDate = parsedExpiry,
+            openedDate = parsedOpened,
+            paoDays = paoDays,
             lotNumber = lotNumber,
             serialNumber = serialNumber,
             quantity = quantity,
@@ -78,6 +84,8 @@ data class UserMedicineEntity(
                 activeIngredient = model.activeIngredient,
                 aic = model.aic,
                 expiryDate = model.expiryDate?.toString(),
+                openedDate = model.openedDate?.toString(),
+                paoDays = model.paoDays,
                 lotNumber = model.lotNumber,
                 serialNumber = model.serialNumber,
                 quantity = model.quantity,

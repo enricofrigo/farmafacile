@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import eu.frigo.farmafacile.core.barcode.ClassifiedBarcode
+import eu.frigo.farmafacile.core.barcode.PharmaBarcodeClassifier
 import eu.frigo.farmafacile.core.gs1.Gs1BarcodeData
 import eu.frigo.farmafacile.core.gs1.Gs1DataMatrixParser
 import eu.frigo.farmafacile.core.scanner.BarcodeFrameAnalyzerFactory
@@ -14,12 +16,12 @@ import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
-import eu.frigo.farmafacile.domain.usecase.ParseGs1BarcodeUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -27,11 +29,14 @@ import javax.inject.Inject
 data class ScannerUiState(
     val isScanning: Boolean = true,
     val scannedBarcodeData: Gs1BarcodeData? = null,
+    val isCode32Scan: Boolean = false,
+    val duplicateSerialMedicineName: String? = null,
     val matchedAifaMedicine: AifaMedicine? = null,
     val matchedMedicalDevice: MedicalDevice? = null,
     val showResultDialog: Boolean = false,
     val manualName: String = "",
     val manualActiveIngredient: String = "",
+    val manualExpiryDate: LocalDate? = null,
     val manualQuantity: Int = 1,
     val manualNotes: String = "",
     val isSaving: Boolean = false,
@@ -43,7 +48,7 @@ data class ScannerUiState(
 class ScannerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     val barcodeAnalyzerFactory: BarcodeFrameAnalyzerFactory,
-    private val parseGs1BarcodeUseCase: ParseGs1BarcodeUseCase,
+    private val barcodeClassifier: PharmaBarcodeClassifier,
     private val aifaCatalogRepository: AifaCatalogRepository,
     private val medicalDeviceRepository: MedicalDeviceRepository,
     private val userMedicineRepository: UserMedicineRepository,
@@ -60,11 +65,38 @@ class ScannerViewModel @Inject constructor(
         // Atomic check-and-set prevents concurrent camera frames from opening duplicate dialogs
         if (!isScanningGate.compareAndSet(true, false)) return
 
-        val parsedData = parseGs1BarcodeUseCase(rawValue)
+        val classified = barcodeClassifier.classify(rawValue)
+        if (classified is ClassifiedBarcode.IgnoredOpticalStampSerial) {
+            // Silently ignore the optical stamp's secondary numeric serial barcode and keep scanning
+            isScanningGate.set(true)
+            return
+        }
+
+        val (parsedData, isCode32) = when (classified) {
+            is ClassifiedBarcode.Gs1DataMatrix -> classified.data to false
+            is ClassifiedBarcode.ItalianCode32Aic -> Gs1BarcodeData(
+                rawContent = rawValue,
+                aic = classified.aic
+            ) to true
+            is ClassifiedBarcode.EanOrMinsan -> {
+                val isNineDigitAic = classified.code.length == 9
+                Gs1BarcodeData(
+                    rawContent = rawValue,
+                    aic = if (isNineDigitAic) classified.code else null,
+                    gtin = if (!isNineDigitAic) classified.code else null
+                ) to false
+            }
+            is ClassifiedBarcode.Unknown -> Gs1BarcodeData(rawContent = rawValue) to false
+            is ClassifiedBarcode.IgnoredOpticalStampSerial -> return
+        }
+
         _uiState.update {
             it.copy(
                 isScanning = false,
-                scannedBarcodeData = parsedData
+                scannedBarcodeData = parsedData,
+                isCode32Scan = isCode32,
+                manualExpiryDate = parsedData.expirationDate,
+                duplicateSerialMedicineName = null
             )
         }
 
@@ -72,8 +104,14 @@ class ScannerViewModel @Inject constructor(
             val aic = parsedData.aic
             val manufacturerCode = parsedData.manufacturerCode
             val gtin = parsedData.gtin
+            val serialNumber = parsedData.serialNumber
 
-            // 1. Search AIFA medicines by AIC (AI 716) if present, or fallback via Italian GTIN
+            // Check for duplicate box by GS1 AI (21) serial number
+            val duplicateName = serialNumber?.takeIf { it.isNotBlank() }?.let { sn ->
+                userMedicineRepository.findActiveBySerialNumber(listId, sn)?.name
+            }
+
+            // 1. Search AIFA medicines by AIC (AI 716 / Code 32) if present, or fallback via Italian GTIN
             var aifaMatch: AifaMedicine? = null
             if (aic != null) {
                 aifaMatch = aifaCatalogRepository.getMedicineByAic(aic)
@@ -90,6 +128,7 @@ class ScannerViewModel @Inject constructor(
                     it.copy(
                         matchedAifaMedicine = aifaMatch,
                         matchedMedicalDevice = null,
+                        duplicateSerialMedicineName = duplicateName,
                         manualName = aifaMatch.denominazione,
                         manualActiveIngredient = aifaMatch.principioAttivo ?: "",
                         showResultDialog = true
@@ -122,12 +161,7 @@ class ScannerViewModel @Inject constructor(
                 }
             }
 
-            val isUnstructuredBarcode = gtin == null &&
-                aic == null &&
-                manufacturerCode == null &&
-                parsedData.lotNumber == null &&
-                parsedData.expirationDate == null
-            if (deviceMatch == null && isUnstructuredBarcode && rawValue.isNotBlank()) {
+            if (deviceMatch == null && classified is ClassifiedBarcode.Unknown && rawValue.isNotBlank()) {
                 deviceMatch = medicalDeviceRepository.findDeviceByCodeOrGtin(rawValue.trim())
             }
 
@@ -146,6 +180,7 @@ class ScannerViewModel @Inject constructor(
                     it.copy(
                         matchedAifaMedicine = null,
                         matchedMedicalDevice = deviceMatch,
+                        duplicateSerialMedicineName = duplicateName,
                         manualName = deviceMatch.denominazioneCommerciale,
                         manualActiveIngredient = cndText,
                         manualNotes = notesText,
@@ -157,6 +192,7 @@ class ScannerViewModel @Inject constructor(
                     it.copy(
                         matchedAifaMedicine = null,
                         matchedMedicalDevice = null,
+                        duplicateSerialMedicineName = duplicateName,
                         showResultDialog = true
                     )
                 }
@@ -170,6 +206,10 @@ class ScannerViewModel @Inject constructor(
 
     fun onManualActiveIngredientChanged(ai: String) {
         _uiState.update { it.copy(manualActiveIngredient = ai) }
+    }
+
+    fun onManualExpiryDateChanged(date: LocalDate?) {
+        _uiState.update { it.copy(manualExpiryDate = date) }
     }
 
     fun onQuantityChanged(qty: Int) {
@@ -194,11 +234,14 @@ class ScannerViewModel @Inject constructor(
             it.copy(
                 isScanning = true,
                 scannedBarcodeData = null,
+                isCode32Scan = false,
+                duplicateSerialMedicineName = null,
                 matchedAifaMedicine = null,
                 matchedMedicalDevice = null,
                 showResultDialog = false,
                 manualName = "",
                 manualActiveIngredient = "",
+                manualExpiryDate = null,
                 manualNotes = "",
                 manualQuantity = 1,
                 errorMessage = null
@@ -241,7 +284,7 @@ class ScannerViewModel @Inject constructor(
                 name = finalName,
                 activeIngredient = activeIngredient,
                 aic = parsed.aic ?: device?.rdmId ?: parsed.manufacturerCode,
-                expiryDate = parsed.expirationDate,
+                expiryDate = parsed.expirationDate ?: state.manualExpiryDate,
                 lotNumber = parsed.lotNumber,
                 serialNumber = parsed.serialNumber,
                 quantity = state.manualQuantity,

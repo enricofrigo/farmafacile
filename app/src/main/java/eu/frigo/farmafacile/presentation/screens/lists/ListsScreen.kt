@@ -63,6 +63,60 @@ fun ListsScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            // Optional Opt-In Catalog Info Banner (when never downloaded and not dismissed)
+            if (state.isCatalogNeverDownloaded && !state.isCatalogBannerDismissed && !state.isCatalogSyncing) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.CloudDownload,
+                                contentDescription = "Cataloghi offline",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Cataloghi offline AIFA / RDM (opzionali)",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = "Scarica i cataloghi pubblici per riconoscere automaticamente farmaci e dispositivi medici offline.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { viewModel.dismissCatalogBanner() }) {
+                                Text("Ignora")
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(onClick = { viewModel.syncCatalogNow() }) {
+                                Text("Scarica ora")
+                            }
+                        }
+                    }
+                }
+            }
+
             // Outdated Catalog Warning & Live Sync Progress Card
             if (state.isCatalogOutdated || state.isCatalogSyncing) {
                 Card(

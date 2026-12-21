@@ -7,6 +7,7 @@ import eu.frigo.farmafacile.domain.model.SyncProgress
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
+import eu.frigo.farmafacile.domain.scheduler.CatalogSyncScheduler
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +28,8 @@ data class SettingsUiState(
     val totalDevicesCount: Int = 0,
     val isSyncingDevices: Boolean = false,
     val devicesProgress: SyncProgress? = null,
+    // Opt-in periodic catalog sync
+    val isCatalogAutoSyncEnabled: Boolean = false,
     // Notifications
     val expiryReminderDays: Int = 30,
     val message: String? = null,
@@ -38,7 +41,8 @@ class SettingsViewModel @Inject constructor(
     private val aifaCatalogRepository: AifaCatalogRepository,
     private val medicalDeviceRepository: MedicalDeviceRepository,
     private val settingsRepository: SettingsRepository,
-    private val reminderScheduler: ReminderScheduler
+    private val reminderScheduler: ReminderScheduler,
+    private val catalogSyncScheduler: CatalogSyncScheduler
 ) : ViewModel() {
 
     private val _isSyncing = MutableStateFlow(false)
@@ -54,6 +58,7 @@ class SettingsViewModel @Inject constructor(
         medicalDeviceRepository.getDevicesLastUpdatedTimestamp(),
         medicalDeviceRepository.getDevicesTotalCount(),
         settingsRepository.getExpiryReminderDays(),
+        settingsRepository.isCatalogAutoSyncEnabled(),
         _isSyncing,
         _aifaProgress,
         _isSyncingDevices,
@@ -66,14 +71,15 @@ class SettingsViewModel @Inject constructor(
         val devLastUpdated = params[2] as? Long
         val devCount = params[3] as Int
         val expiryDays = params[4] as Int
-        val syncing = params[5] as Boolean
-        val aifaProg = params[6] as? SyncProgress
-        val syncingDev = params[7] as Boolean
-        val devProg = params[8] as? SyncProgress
-        val msg = params[9] as? String
-        val error = params[10] as? String
+        val autoSyncEnabled = params[5] as Boolean
+        val syncing = params[6] as Boolean
+        val aifaProg = params[7] as? SyncProgress
+        val syncingDev = params[8] as Boolean
+        val devProg = params[9] as? SyncProgress
+        val msg = params[10] as? String
+        val error = params[11] as? String
 
-        val isOutdated = lastUpdated == null || (System.currentTimeMillis() - lastUpdated > 45L * 24 * 60 * 60 * 1000)
+        val isOutdated = lastUpdated != null && (System.currentTimeMillis() - lastUpdated > 45L * 24 * 60 * 60 * 1000)
 
         SettingsUiState(
             lastUpdatedTimestamp = lastUpdated,
@@ -85,6 +91,7 @@ class SettingsViewModel @Inject constructor(
             totalDevicesCount = devCount,
             isSyncingDevices = syncingDev,
             devicesProgress = devProg,
+            isCatalogAutoSyncEnabled = autoSyncEnabled,
             expiryReminderDays = expiryDays,
             message = msg,
             errorMessage = error
@@ -129,6 +136,17 @@ class SettingsViewModel @Inject constructor(
                 _message.value = "Catalogo Dispositivi Medici aggiornato con successo! (${result.getOrDefault(0)} dispositivi importati)"
             } else {
                 _errorMessage.value = "Errore durante l'aggiornamento Dispositivi Medici: ${result.exceptionOrNull()?.message}"
+            }
+        }
+    }
+
+    fun setCatalogAutoSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setCatalogAutoSyncEnabled(enabled)
+            if (enabled) {
+                catalogSyncScheduler.scheduleMonthlySync()
+            } else {
+                catalogSyncScheduler.cancelMonthlySync()
             }
         }
     }

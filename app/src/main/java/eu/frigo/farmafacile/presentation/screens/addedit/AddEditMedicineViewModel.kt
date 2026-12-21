@@ -25,6 +25,8 @@ data class AddEditUiState(
     val activeIngredient: String = "",
     val aic: String = "",
     val expiryDate: LocalDate? = null,
+    val openedDate: LocalDate? = null,
+    val paoDays: Int? = null,
     val lotNumber: String = "",
     val serialNumber: String = "",
     val quantity: Int = 1,
@@ -36,6 +38,7 @@ data class AddEditUiState(
     val dosageInstructions: String = "",
     val isSaving: Boolean = false,
     val saveSuccess: Boolean = false,
+    val anotherBoxSavedMessage: String? = null,
     val errorMessage: String? = null
 )
 
@@ -84,6 +87,8 @@ class AddEditMedicineViewModel @Inject constructor(
                         activeIngredient = medicine.activeIngredient ?: "",
                         aic = medicine.aic ?: "",
                         expiryDate = medicine.expiryDate,
+                        openedDate = medicine.openedDate,
+                        paoDays = medicine.paoDays,
                         lotNumber = medicine.lotNumber ?: "",
                         serialNumber = medicine.serialNumber ?: "",
                         quantity = medicine.quantity,
@@ -103,6 +108,15 @@ class AddEditMedicineViewModel @Inject constructor(
     fun onActiveIngredientChanged(value: String) { _uiState.update { it.copy(activeIngredient = value) } }
     fun onAicChanged(value: String) { _uiState.update { it.copy(aic = value) } }
     fun onExpiryDateChanged(date: LocalDate?) { _uiState.update { it.copy(expiryDate = date) } }
+    fun onOpenedDateChanged(date: LocalDate?) { _uiState.update { it.copy(openedDate = date) } }
+    fun onPaoDaysChanged(days: Int?) { _uiState.update { it.copy(paoDays = days?.takeIf { d -> d > 0 }) } }
+    fun markOpenedToday() {
+        _uiState.update { it.copy(openedDate = LocalDate.now(clock), paoDays = it.paoDays ?: 30) }
+    }
+    fun clearOpenedState() {
+        _uiState.update { it.copy(openedDate = null, paoDays = null) }
+    }
+    fun clearAnotherBoxMessage() { _uiState.update { it.copy(anotherBoxSavedMessage = null) } }
     fun onLotChanged(value: String) { _uiState.update { it.copy(lotNumber = value) } }
     fun onSerialChanged(value: String) { _uiState.update { it.copy(serialNumber = value) } }
     fun onQuantityChanged(value: Int) { _uiState.update { it.copy(quantity = value.coerceAtLeast(0)) } }
@@ -125,6 +139,14 @@ class AddEditMedicineViewModel @Inject constructor(
     }
 
     fun save() {
+        persistMedicine(prepareAnotherBox = false)
+    }
+
+    fun saveAndAddAnotherBox() {
+        persistMedicine(prepareAnotherBox = true)
+    }
+
+    private fun persistMedicine(prepareAnotherBox: Boolean) {
         val state = _uiState.value
         if (state.name.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Il nome del farmaco è obbligatorio") }
@@ -150,6 +172,8 @@ class AddEditMedicineViewModel @Inject constructor(
                 activeIngredient = state.activeIngredient.trim().takeIf { it.isNotBlank() },
                 aic = state.aic.trim().takeIf { it.isNotBlank() },
                 expiryDate = state.expiryDate,
+                openedDate = state.openedDate,
+                paoDays = state.paoDays,
                 lotNumber = state.lotNumber.trim().takeIf { it.isNotBlank() },
                 serialNumber = state.serialNumber.trim().takeIf { it.isNotBlank() },
                 quantity = state.quantity,
@@ -165,11 +189,28 @@ class AddEditMedicineViewModel @Inject constructor(
             userMedicineRepository.insertOrUpdateMedicine(medicine)
             reminderScheduler.syncMedicineReminders(medicine.id)
 
-            _uiState.update {
-                it.copy(
-                    isSaving = false,
-                    saveSuccess = true
-                )
+            if (prepareAnotherBox) {
+                _uiState.update {
+                    it.copy(
+                        medicineId = null,
+                        existingCreatedAt = null,
+                        expiryDate = null,
+                        openedDate = null,
+                        lotNumber = "",
+                        serialNumber = "",
+                        quantity = 1,
+                        isSaving = false,
+                        saveSuccess = false,
+                        anotherBoxSavedMessage = "Confezione salvata! Inserisci scadenza e lotto della nuova confezione."
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        saveSuccess = true
+                    )
+                }
             }
         }
     }

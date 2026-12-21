@@ -1,9 +1,8 @@
 package eu.frigo.farmafacile.data.local.user
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -24,10 +23,13 @@ interface UserMedicineDao {
     @Query("SELECT * FROM user_medicines WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): UserMedicineEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("SELECT * FROM user_medicines WHERE listId = :listId AND serialNumber = :serialNumber AND isDeleted = 0 LIMIT 1")
+    suspend fun findActiveBySerialNumber(listId: String, serialNumber: String): UserMedicineEntity?
+
+    @Upsert
     suspend fun insertOrUpdate(medicine: UserMedicineEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertOrUpdateBatch(medicines: List<UserMedicineEntity>)
 
     @Query("UPDATE user_medicines SET isDeleted = 1, updatedAt = :timestamp WHERE id = :id")

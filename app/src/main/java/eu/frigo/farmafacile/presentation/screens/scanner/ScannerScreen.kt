@@ -8,15 +8,21 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -25,18 +31,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import eu.frigo.farmafacile.presentation.theme.ExpiryGoodGreen
-import eu.frigo.farmafacile.presentation.theme.ExpiryGoodGreenContainer
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.frigo.farmafacile.presentation.theme.ExpiryWarningAmber
 import eu.frigo.farmafacile.presentation.theme.ExpiryWarningAmberContainer
+import java.time.LocalDate
+import java.time.YearMonth
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @Composable
 fun ScannerScreen(
@@ -52,6 +60,11 @@ fun ScannerScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         )
     }
+
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
+    var isTorchOn by remember { mutableStateOf(false) }
+    var isZoomed2x by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -74,7 +87,7 @@ fun ScannerScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Scansione DataMatrix GS1", fontWeight = FontWeight.Bold) },
+                title = { Text("Scansione Barcode & DataMatrix", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
@@ -103,10 +116,11 @@ fun ScannerScreen(
                     }
                 }
 
-                // CameraX Preview and pluggable Barcode Analyzer
+                // CameraX Preview and pluggable Barcode Analyzer (shared across fdroid & play)
                 AndroidView(
                     factory = { ctx ->
                         val previewView = PreviewView(ctx)
+                        previewViewRef = previewView
                         val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
 
                         cameraProviderFuture.addListener({
@@ -128,7 +142,7 @@ fun ScannerScreen(
 
                             try {
                                 cameraProvider.unbindAll()
-                                cameraProvider.bindToLifecycle(
+                                boundCamera = cameraProvider.bindToLifecycle(
                                     lifecycleOwner,
                                     CameraSelector.DEFAULT_BACK_CAMERA,
                                     preview,
@@ -143,30 +157,87 @@ fun ScannerScreen(
 
                         previewView
                     },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(boundCamera, previewViewRef) {
+                            detectTapGestures { offset ->
+                                val camera = boundCamera ?: return@detectTapGestures
+                                val previewView = previewViewRef ?: return@detectTapGestures
+                                val point = previewView.meteringPointFactory.createPoint(offset.x, offset.y)
+                                val action = FocusMeteringAction.Builder(point)
+                                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                    .build()
+                                camera.cameraControl.startFocusAndMetering(action)
+                            }
+                        }
                 )
 
-                // Overlay reticle guide
+                // Overlay reticle guide + Torch & 2x Zoom controls
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(24.dp)
                 ) {
                     Box(
                         modifier = Modifier
+                            .align(Alignment.Center)
                             .size(260.dp)
                             .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
                     )
+
+                    // Top-end camera controls: Torch & Zoom 1x/2x
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val hasFlash = boundCamera?.cameraInfo?.hasFlashUnit() == true
+                        if (hasFlash) {
+                            IconButton(
+                                onClick = {
+                                    val next = !isTorchOn
+                                    isTorchOn = next
+                                    boundCamera?.cameraControl?.enableTorch(next)
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (isTorchOn) Icons.Default.FlashOn else Icons.Default.FlashOff,
+                                    contentDescription = if (isTorchOn) "Spegni torcia" else "Accendi torcia",
+                                    tint = if (isTorchOn) Color.Yellow else Color.White
+                                )
+                            }
+                        }
+
+                        TextButton(
+                            onClick = {
+                                val camera = boundCamera ?: return@TextButton
+                                val maxZoom = camera.cameraInfo.zoomState.value?.maxZoomRatio ?: 2f
+                                val nextZoomed = !isZoomed2x
+                                isZoomed2x = nextZoomed
+                                val targetRatio = if (nextZoomed) minOf(2f, maxZoom) else 1f
+                                camera.cameraControl.setZoomRatio(targetRatio)
+                            }
+                        ) {
+                            Text(
+                                text = if (isZoomed2x) "2×" else "1×",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
                     Text(
-                        text = "Inquadra il codice DataMatrix della confezione",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Inquadra DataMatrix GS1, Bollino Ottico (Code 32) o barcode • Tocca per mettere a fuoco",
+                        style = MaterialTheme.typography.bodySmall,
                         color = Color.White,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 60.dp)
-                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(bottom = 32.dp)
+                            .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
             } else {
@@ -192,7 +263,7 @@ fun ScannerScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Per scansionare i codici DataMatrix sulle confezioni dei farmaci e dispositivi medici è necessario concedere l'accesso alla fotocamera.",
+                        text = "Per scansionare i codici DataMatrix, Bollini Ottici Code 32 e barcode sulle confezioni è necessario concedere l'accesso alla fotocamera.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(16.dp))
@@ -208,6 +279,7 @@ fun ScannerScreen(
                     state = state,
                     onManualNameChange = { viewModel.onManualNameChanged(it) },
                     onManualAiChange = { viewModel.onManualActiveIngredientChanged(it) },
+                    onManualExpiryChange = { viewModel.onManualExpiryDateChanged(it) },
                     onQuantityChange = { viewModel.onQuantityChanged(it) },
                     onNotesChange = { viewModel.onNotesChanged(it) },
                     onConfirm = { viewModel.saveMedicine() },
@@ -236,6 +308,7 @@ fun ScanResultDialog(
     state: ScannerUiState,
     onManualNameChange: (String) -> Unit,
     onManualAiChange: (String) -> Unit,
+    onManualExpiryChange: (LocalDate?) -> Unit,
     onQuantityChange: (Int) -> Unit,
     onNotesChange: (String) -> Unit,
     onConfirm: () -> Unit,
@@ -246,8 +319,8 @@ fun ScanResultDialog(
     val device = state.matchedMedicalDevice
 
     val dialogTitle = when {
-        aifa != null -> "💊 Farmaco AIFA Riconosciuto"
-        device != null -> "🩺 Dispositivo Medico Riconosciuto"
+        aifa != null -> "Farmaco AIFA Riconosciuto"
+        device != null -> "Dispositivo Medico Riconosciuto"
         else -> "Dati Scansionati"
     }
 
@@ -261,9 +334,38 @@ fun ScanResultDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (state.isCode32Scan) {
+                    AssistChip(
+                        onClick = {},
+                        label = { Text("Bollino Ottico Italiano (Code 32)") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    )
+                }
+
+                // Non-blocking duplicate serial number warning (GS1 AI 21)
+                state.duplicateSerialMedicineName?.let { existingName ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = ExpiryWarningAmberContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Attenzione: questa stessa confezione (seriale ${parsed?.serialNumber}) è già presente nella lista come \"$existingName\".",
+                            color = ExpiryWarningAmber,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                }
+
                 when {
                     aifa != null -> {
                         Text(
@@ -301,7 +403,6 @@ fun ScanResultDialog(
                     }
 
                     else -> {
-                        // Manual entry warning badge
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = ExpiryWarningAmberContainer,
@@ -309,9 +410,9 @@ fun ScanResultDialog(
                         ) {
                             Text(
                                 text = if (parsed?.hasAic == true)
-                                    "⚠️ Codice non trovato nei cataloghi AIFA e Dispositivi Medici. Inserisci il nome a mano."
+                                    "Codice AIC non trovato nel catalogo offline. Inserisci il nome manualmente."
                                 else
-                                    "⚠️ Codice identificativo non presente nel barcode. Inserisci il nome a mano.",
+                                    "Codice identificativo non trovato nei cataloghi offline. Inserisci il nome manualmente.",
                                 color = ExpiryWarningAmber,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
@@ -338,7 +439,7 @@ fun ScanResultDialog(
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                // GS1 Extracted Fields Summary
+                // Extracted Barcode Fields Summary
                 parsed?.manufacturerCode?.let {
                     Text(text = "Cod. Articolo Fabbricante (AI 240): $it", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
@@ -358,6 +459,14 @@ fun ScanResultDialog(
                     Text(text = "Seriale: $it", style = MaterialTheme.typography.bodySmall)
                 }
 
+                // Quick Month/Year Expiry Picker (100% FOSS) when barcode doesn't encode expiry (e.g. Code 32 / EAN-13)
+                if (parsed?.expirationDate == null) {
+                    QuickMonthYearExpiryPicker(
+                        selectedDate = state.manualExpiryDate,
+                        onDateSelected = onManualExpiryChange
+                    )
+                }
+
                 // Quantity and Notes
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -367,11 +476,11 @@ fun ScanResultDialog(
                     Text("Quantità:")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { onQuantityChange(state.manualQuantity - 1) }) {
-                            Icon(Icons.Default.Remove, contentDescription = null)
+                            Icon(Icons.Default.Remove, contentDescription = "Diminuisci quantità")
                         }
                         Text("${state.manualQuantity}", fontWeight = FontWeight.Bold)
                         IconButton(onClick = { onQuantityChange(state.manualQuantity + 1) }) {
-                            Icon(Icons.Default.Add, contentDescription = null)
+                            Icon(Icons.Default.Add, contentDescription = "Aumenta quantità")
                         }
                     }
                 }
@@ -402,4 +511,97 @@ fun ScanResultDialog(
             }
         }
     )
+}
+
+/**
+ * 2-tap FOSS Compose Month/Year expiry selector (defaults to last day of the chosen month).
+ */
+@Composable
+fun QuickMonthYearExpiryPicker(
+    selectedDate: LocalDate?,
+    onDateSelected: (LocalDate?) -> Unit
+) {
+    val currentYear = remember { LocalDate.now().year }
+    val years = remember(currentYear) { (currentYear..(currentYear + 6)).toList() }
+    val months = remember { (1..12).toList() }
+
+    var chosenYear by remember(selectedDate) { mutableStateOf(selectedDate?.year ?: currentYear) }
+    var chosenMonth by remember(selectedDate) { mutableStateOf(selectedDate?.monthValue) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Scadenza rapida (Mese/Anno):",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (selectedDate != null) {
+                TextButton(
+                    onClick = {
+                        chosenMonth = null
+                        onDateSelected(null)
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                ) {
+                    Text("Rimuovi")
+                }
+            }
+        }
+
+        if (selectedDate != null) {
+            Text(
+                text = "Selezionata: $selectedDate (fine mese)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        // Year row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            years.forEach { year ->
+                FilterChip(
+                    selected = chosenYear == year,
+                    onClick = {
+                        chosenYear = year
+                        chosenMonth?.let { month ->
+                            onDateSelected(YearMonth.of(year, month).atEndOfMonth())
+                        }
+                    },
+                    label = { Text(year.toString()) }
+                )
+            }
+        }
+
+        // Month row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            months.forEach { month ->
+                FilterChip(
+                    selected = chosenMonth == month,
+                    onClick = {
+                        chosenMonth = month
+                        onDateSelected(YearMonth.of(chosenYear, month).atEndOfMonth())
+                    },
+                    label = { Text(month.toString().padStart(2, '0')) }
+                )
+            }
+        }
+    }
 }

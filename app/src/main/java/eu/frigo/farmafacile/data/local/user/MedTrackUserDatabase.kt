@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DoseLogEntity::class,
         SyncLogEntity::class
     ],
-    version = 2,
+    version = MedTrackUserDatabase.DB_VERSION,
     exportSchema = true
 )
 abstract class MedTrackUserDatabase : RoomDatabase() {
@@ -22,6 +22,8 @@ abstract class MedTrackUserDatabase : RoomDatabase() {
     abstract fun syncLogDao(): SyncLogDao
 
     companion object {
+        const val DB_VERSION = 3
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // 1. Normalize legacy space-separated or seconds-inclusive scheduledTime values to yyyy-MM-dd'T'HH:mm
@@ -56,8 +58,19 @@ abstract class MedTrackUserDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `user_medicines` ADD COLUMN `openedDate` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `user_medicines` ADD COLUMN `paoDays` INTEGER DEFAULT NULL")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_user_medicines_serialNumber` ON `user_medicines` (`serialNumber`)"
+                )
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            MIGRATION_1_2
+            MIGRATION_1_2,
+            MIGRATION_2_3
         )
     }
 }

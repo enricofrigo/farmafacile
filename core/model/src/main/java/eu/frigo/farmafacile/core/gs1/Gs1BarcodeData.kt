@@ -22,5 +22,11 @@ data class Gs1BarcodeData(
     val serialNumber: String? = null,
     val gtin: String? = null,
     val manufacturerCode: String? = null,
+    val nhrn: String? = null,
+    val nhrnAi: String? = null,
     val hasAic: Boolean = aic != null
-)
+) {
+    val hasStructuredData: Boolean
+        get() = aic != null || gtin != null || expirationDate != null ||
+            lotNumber != null || serialNumber != null || manufacturerCode != null || nhrn != null
+}

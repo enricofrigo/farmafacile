@@ -1,0 +1,6 @@
+Prima versione di FarmaFacile (v1.0.0):
+- Scansione codici GS1 DataMatrix, Bollino Ottico (Code 32) e barcode UDI
+- Cataloghi offline opzionali AIFA (farmaci) e RDM (dispositivi medici)
+- Liste multiple personalizzate, monitoraggio scadenze/PAO e accesso ai bugiardini
+- Promemoria scadenze e posologia con notifiche interattive
+- Dati 100% locali con backup e ripristino JSON espliciti

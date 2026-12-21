@@ -1,0 +1,9 @@
+FarmaFacile è un'applicazione Android 100% locale e orientata alla privacy per gestire l'armadietto domestico di farmaci e dispositivi medici.
+
+Funzionalità principali:
+- Scansione codici farmaceutici e UDI: scansiona GS1 DataMatrix, Bollino Ottico Italiano (Code 32) e codici a barre con estrazione automatica di GTIN, codice AIC, lotto, seriale e data di scadenza.
+- Cataloghi offline opt-in: scarica su tua scelta una copia locale dei cataloghi pubblici AIFA (farmaci) e RDM del Ministero della Salute (dispositivi medici) per il riconoscimento immediato anche senza connessione.
+- Liste multiple e scadenze: organizza i prodotti in liste personalizzate (es. Casa, Viaggio), monitora le quantità, la durata dopo l'apertura (PAO) e gli avvisi visivi di scadenza.
+- Promemoria affidabili: notifiche configurabili per le scadenze e per la posologia giornaliera con azioni rapide (Assunto / Posticipa / Salta) e protezione della privacy sulla schermata di blocco.
+- Fogli illustrativi: accesso rapido e sicuro ai bugiardini ufficiali AIFA.
+- Privacy al primo posto: tutti i dati personali restano esclusivamente sul dispositivo, senza tracciamento, senza pubblicità e con backup/ripristino locale esplicito in formato JSON.

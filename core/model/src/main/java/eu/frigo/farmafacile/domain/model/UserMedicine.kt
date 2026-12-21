@@ -30,6 +30,8 @@ data class UserMedicine(
     val activeIngredient: String? = null,
     val aic: String? = null,
     val expiryDate: LocalDate? = null,
+    val openedDate: LocalDate? = null,
+    val paoDays: Int? = null,
     val lotNumber: String? = null,
     val serialNumber: String? = null,
     val quantity: Int = 1,

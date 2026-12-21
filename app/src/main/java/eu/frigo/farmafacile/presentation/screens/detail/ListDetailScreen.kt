@@ -137,6 +137,14 @@ fun ListDetailScreen(
                     label = { Text("⚠️ Scaduti / <30gg") }
                 )
                 FilterChip(
+                    selected = state.activeFilter == FilterUrgency.OPENED_PAO,
+                    onClick = { viewModel.onFilterSelected(FilterUrgency.OPENED_PAO) },
+                    label = {
+                        val openedCount = state.medicines.count { it.medicine.openedDate != null }
+                        Text("Aperti / PAO ($openedCount)")
+                    }
+                )
+                FilterChip(
                     selected = state.activeFilter == FilterUrgency.WARNING_30_90,
                     onClick = { viewModel.onFilterSelected(FilterUrgency.WARNING_30_90) },
                     label = { Text("⏳ 30-90 giorni") }
@@ -173,6 +181,7 @@ fun ListDetailScreen(
                             onEdit = { onNavigateToEdit(viewModel.listId, item.medicine.id) },
                             onDelete = { viewModel.deleteMedicine(item.medicine) },
                             onQuantityChange = { delta -> viewModel.updateQuantity(item.medicine, delta) },
+                            onMarkOpenedToday = { viewModel.markOpenedToday(item.medicine) },
                             onOpenLeaflet = {
                                 when (val res = viewModel.resolveLeaflet(item.medicine)) {
                                     is LeafletResolution.DirectHttps -> {
@@ -230,12 +239,16 @@ fun MedicineCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onQuantityChange: (Int) -> Unit,
+    onMarkOpenedToday: () -> Unit,
     onOpenLeaflet: () -> Unit
 ) {
     val medicine = item.medicine
     val status = item.expiryStatus
+    val effectiveDate = item.effectiveExpiry.effectiveExpiryDate
+    val isPaoDriven = item.effectiveExpiry.isPaoDriven
     val isOutOfStock = medicine.quantity == 0
 
+    val paoPrefix = if (isPaoDriven) "PAO • " else ""
     val (badgeBgColor, badgeTextColor, badgeLabel) = if (isOutOfStock) {
         Triple(
             MaterialTheme.colorScheme.surfaceVariant,
@@ -244,10 +257,10 @@ fun MedicineCard(
         )
     } else {
         when (status.level) {
-            ExpiryUrgencyLevel.EXPIRED -> Triple(ExpiryExpiredRedContainer, ExpiryExpiredRed, "SCADUTO")
-            ExpiryUrgencyLevel.CRITICAL -> Triple(ExpiryExpiredRedContainer, ExpiryCriticalRed, "Scade tra ${status.daysRemaining} gg")
-            ExpiryUrgencyLevel.WARNING -> Triple(ExpiryWarningAmberContainer, ExpiryWarningAmber, "Scade tra ${status.daysRemaining} gg")
-            ExpiryUrgencyLevel.GOOD -> Triple(ExpiryGoodGreenContainer, ExpiryGoodGreen, "Scade: ${medicine.expiryDate ?: "N/D"}")
+            ExpiryUrgencyLevel.EXPIRED -> Triple(ExpiryExpiredRedContainer, ExpiryExpiredRed, "${paoPrefix}SCADUTO")
+            ExpiryUrgencyLevel.CRITICAL -> Triple(ExpiryExpiredRedContainer, ExpiryCriticalRed, "${paoPrefix}Scade tra ${status.daysRemaining} gg")
+            ExpiryUrgencyLevel.WARNING -> Triple(ExpiryWarningAmberContainer, ExpiryWarningAmber, "${paoPrefix}Scade tra ${status.daysRemaining} gg")
+            ExpiryUrgencyLevel.GOOD -> Triple(ExpiryGoodGreenContainer, ExpiryGoodGreen, "${paoPrefix}Scade: ${effectiveDate ?: "N/D"}")
             ExpiryUrgencyLevel.UNKNOWN -> Triple(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, "Scadenza non impostata")
         }
     }
@@ -332,6 +345,33 @@ fun MedicineCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
+                }
+            }
+
+            // PAO info or quick open action
+            if (medicine.openedDate != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                val paoExpiry = item.effectiveExpiry.paoExpiryDate
+                Text(
+                    text = buildString {
+                        append("Aperto il ${medicine.openedDate}")
+                        medicine.paoDays?.let { append(" • PAO ${it}gg") }
+                        paoExpiry?.let { append(" (scad. PAO: $it)") }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    fontWeight = FontWeight.Medium
+                )
+            } else if (!isOutOfStock) {
+                Spacer(modifier = Modifier.height(2.dp))
+                TextButton(
+                    onClick = onMarkOpenedToday,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier.height(30.dp)
+                ) {
+                    Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Segna aperto oggi (PAO)", style = MaterialTheme.typography.labelSmall)
                 }
             }
 

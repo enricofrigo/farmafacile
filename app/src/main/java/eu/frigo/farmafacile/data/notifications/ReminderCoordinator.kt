@@ -1,6 +1,7 @@
 package eu.frigo.farmafacile.data.notifications
 
 import eu.frigo.farmafacile.core.utils.DoseScheduleKeyFormatter
+import eu.frigo.farmafacile.core.utils.EffectiveExpiryCalculator
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.MedicineListRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
@@ -104,8 +105,13 @@ class ReminderCoordinator @Inject constructor(
         val nowDateTime = LocalDateTime.now(clock)
         val today = LocalDate.now(clock)
 
-        // 1. Expiry reminders at 09:00 on each configured threshold day
-        val expiry = medicine.expiryDate
+        // 1. Expiry reminders at 09:00 on each configured threshold day (respecting PAO after opening)
+        val expiry = EffectiveExpiryCalculator.calculate(
+            packageExpiryDate = medicine.expiryDate,
+            openedDate = medicine.openedDate,
+            paoDays = medicine.paoDays,
+            referenceDate = today
+        ).effectiveExpiryDate
         if (expiry != null) {
             for (daysBefore in expiryThresholds) {
                 val reminderDate = expiry.minusDays(daysBefore.toLong())

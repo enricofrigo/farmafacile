@@ -39,6 +39,8 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val DEFAULT_EXPIRY_DAYS = 30
         private val KEY_EXPIRY_DAYS = intPreferencesKey("key_expiry_reminder_days")
         private val KEY_DEFAULT_LIST_INITIALIZED = booleanPreferencesKey("key_default_list_initialized")
+        private val KEY_CATALOG_AUTO_SYNC_ENABLED = booleanPreferencesKey("key_catalog_auto_sync_enabled")
+        private val KEY_CATALOG_BANNER_DISMISSED = booleanPreferencesKey("key_catalog_banner_dismissed")
     }
 
     override fun getExpiryReminderDays(): Flow<Int> = dataStore.data
@@ -62,6 +64,30 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setDefaultListInitialized(initialized: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_DEFAULT_LIST_INITIALIZED] = initialized
+        }
+    }
+
+    override fun isCatalogAutoSyncEnabled(): Flow<Boolean> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs -> prefs[KEY_CATALOG_AUTO_SYNC_ENABLED] ?: false }
+
+    override suspend fun setCatalogAutoSyncEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CATALOG_AUTO_SYNC_ENABLED] = enabled
+        }
+    }
+
+    override fun isCatalogBannerDismissed(): Flow<Boolean> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs -> prefs[KEY_CATALOG_BANNER_DISMISSED] ?: false }
+
+    override suspend fun setCatalogBannerDismissed(dismissed: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CATALOG_BANNER_DISMISSED] = dismissed
         }
     }
 }

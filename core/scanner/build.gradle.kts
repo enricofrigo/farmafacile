@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "eu.frigo.farmafacile.core.scanner"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26

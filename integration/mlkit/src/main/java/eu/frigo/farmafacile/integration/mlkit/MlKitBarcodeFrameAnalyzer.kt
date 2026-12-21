@@ -18,8 +18,11 @@ class MlKitBarcodeFrameAnalyzer : BarcodeFrameAnalyzer {
         BarcodeScannerOptions.Builder()
             .setBarcodeFormats(
                 Barcode.FORMAT_DATA_MATRIX,
-                Barcode.FORMAT_QR_CODE,
-                Barcode.FORMAT_ALL_FORMATS
+                Barcode.FORMAT_CODE_39,
+                Barcode.FORMAT_EAN_13,
+                Barcode.FORMAT_EAN_8,
+                Barcode.FORMAT_CODE_128,
+                Barcode.FORMAT_QR_CODE
             )
             .build()
     )
