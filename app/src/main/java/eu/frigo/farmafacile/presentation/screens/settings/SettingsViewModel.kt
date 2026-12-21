@@ -1,8 +1,10 @@
 package eu.frigo.farmafacile.presentation.screens.settings
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import eu.frigo.farmafacile.data.backup.BackupManager
 import eu.frigo.farmafacile.domain.model.SyncProgress
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
@@ -32,6 +34,8 @@ data class SettingsUiState(
     val isCatalogAutoSyncEnabled: Boolean = false,
     // Notifications
     val expiryReminderDays: Int = 30,
+    // Local JSON Backup & Restore
+    val isBackupInProgress: Boolean = false,
     val message: String? = null,
     val errorMessage: String? = null
 )
@@ -42,13 +46,15 @@ class SettingsViewModel @Inject constructor(
     private val medicalDeviceRepository: MedicalDeviceRepository,
     private val settingsRepository: SettingsRepository,
     private val reminderScheduler: ReminderScheduler,
-    private val catalogSyncScheduler: CatalogSyncScheduler
+    private val catalogSyncScheduler: CatalogSyncScheduler,
+    private val backupManager: BackupManager
 ) : ViewModel() {
 
     private val _isSyncing = MutableStateFlow(false)
     private val _aifaProgress = MutableStateFlow<SyncProgress?>(null)
     private val _isSyncingDevices = MutableStateFlow(false)
     private val _devicesProgress = MutableStateFlow<SyncProgress?>(null)
+    private val _isBackupInProgress = MutableStateFlow(false)
     private val _message = MutableStateFlow<String?>(null)
     private val _errorMessage = MutableStateFlow<String?>(null)
 
@@ -63,6 +69,7 @@ class SettingsViewModel @Inject constructor(
         _aifaProgress,
         _isSyncingDevices,
         _devicesProgress,
+        _isBackupInProgress,
         _message,
         _errorMessage
     ) { params ->
@@ -76,8 +83,9 @@ class SettingsViewModel @Inject constructor(
         val aifaProg = params[7] as? SyncProgress
         val syncingDev = params[8] as Boolean
         val devProg = params[9] as? SyncProgress
-        val msg = params[10] as? String
-        val error = params[11] as? String
+        val backupInProgress = params[10] as Boolean
+        val msg = params[11] as? String
+        val error = params[12] as? String
 
         val isOutdated = lastUpdated != null && (System.currentTimeMillis() - lastUpdated > 45L * 24 * 60 * 60 * 1000)
 
@@ -93,6 +101,7 @@ class SettingsViewModel @Inject constructor(
             devicesProgress = devProg,
             isCatalogAutoSyncEnabled = autoSyncEnabled,
             expiryReminderDays = expiryDays,
+            isBackupInProgress = backupInProgress,
             message = msg,
             errorMessage = error
         )
@@ -155,6 +164,38 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.setExpiryReminderDays(days)
             reminderScheduler.reconcileAll()
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            _isBackupInProgress.value = true
+            _message.value = null
+            _errorMessage.value = null
+
+            val result = backupManager.exportToUri(uri)
+            _isBackupInProgress.value = false
+            result.onSuccess { summary ->
+                _message.value = "Backup salvato (${summary.listCount} liste, ${summary.medicineCount} prodotti, ${summary.doseLogCount} dosi)."
+            }.onFailure { err ->
+                _errorMessage.value = "Errore durante l'esportazione del backup: ${err.localizedMessage ?: "errore sconosciuto"}"
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            _isBackupInProgress.value = true
+            _message.value = null
+            _errorMessage.value = null
+
+            val result = backupManager.importFromUri(uri)
+            _isBackupInProgress.value = false
+            result.onSuccess { summary ->
+                _message.value = "Backup ripristinato (${summary.listCount} liste, ${summary.medicineCount} prodotti, ${summary.doseLogCount} dosi)."
+            }.onFailure { err ->
+                _errorMessage.value = "Errore durante il ripristino del backup: ${err.localizedMessage ?: "file non valido"}"
+            }
         }
     }
 

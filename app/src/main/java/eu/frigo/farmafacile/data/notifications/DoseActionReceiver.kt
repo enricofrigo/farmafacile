@@ -99,7 +99,7 @@ class DoseActionReceiver : BroadcastReceiver() {
                 // Reconcile reminders (critical for EVERY_N_HOURS FROM_LAST_INTAKE and quantity == 0)
                 reminderScheduler.syncMedicineReminders(medicineId)
             } finally {
-                pendingResult.finish()
+                pendingResult?.finish()
             }
         }
     }

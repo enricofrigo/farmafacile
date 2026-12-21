@@ -40,7 +40,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 try {
                     reminderScheduler.reconcileAll()
                 } finally {
-                    pendingResult.finish()
+                    pendingResult?.finish()
                 }
             }
         }

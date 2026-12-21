@@ -18,6 +18,15 @@ interface DoseLogDao {
     @Query("SELECT MAX(actionTime) FROM dose_logs WHERE medicineId = :medicineId AND status = 'TAKEN'")
     suspend fun getLatestTakenTimestamp(medicineId: String): Long?
 
+    @Query("SELECT * FROM dose_logs ORDER BY scheduledTime ASC")
+    suspend fun getAllLogsSync(): List<DoseLogEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: DoseLogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLogsBatch(logs: List<DoseLogEntity>)
+
+    @Query("DELETE FROM dose_logs")
+    suspend fun clearAll()
 }

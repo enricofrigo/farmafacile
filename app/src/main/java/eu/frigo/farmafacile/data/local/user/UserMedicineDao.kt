@@ -20,6 +20,9 @@ interface UserMedicineDao {
     @Query("SELECT * FROM user_medicines WHERE isDeleted = 0")
     suspend fun getAllActiveMedicinesSync(): List<UserMedicineEntity>
 
+    @Query("SELECT * FROM user_medicines ORDER BY createdAt ASC")
+    suspend fun getAllMedicinesSync(): List<UserMedicineEntity>
+
     @Query("SELECT * FROM user_medicines WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): UserMedicineEntity?
 
@@ -40,4 +43,7 @@ interface UserMedicineDao {
 
     @Query("UPDATE user_medicines SET isDeleted = 0, updatedAt = :timestamp WHERE id = :id")
     suspend fun restore(id: String, timestamp: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM user_medicines")
+    suspend fun clearAll()
 }

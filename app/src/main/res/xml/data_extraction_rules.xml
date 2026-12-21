@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="medtrack_user.db" />
+        <exclude domain="database" path="medtrack_user.db-shm" />
+        <exclude domain="database" path="medtrack_user.db-wal" />
+        <exclude domain="database" path="aifa_catalog.db" />
+        <exclude domain="database" path="aifa_catalog.db-shm" />
+        <exclude domain="database" path="aifa_catalog.db-wal" />
+        <exclude domain="file" path="backups/" />
+        <exclude domain="file" path="leaflets/" />
+        <exclude domain="file" path="datastore/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="medtrack_user.db" />
+        <exclude domain="database" path="medtrack_user.db-shm" />
+        <exclude domain="database" path="medtrack_user.db-wal" />
+        <exclude domain="database" path="aifa_catalog.db" />
+        <exclude domain="database" path="aifa_catalog.db-shm" />
+        <exclude domain="database" path="aifa_catalog.db-wal" />
+        <exclude domain="file" path="backups/" />
+        <exclude domain="file" path="leaflets/" />
+        <exclude domain="file" path="datastore/" />
+    </device-transfer>
+</data-extraction-rules>

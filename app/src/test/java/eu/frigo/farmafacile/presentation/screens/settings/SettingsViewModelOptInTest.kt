@@ -1,5 +1,6 @@
 package eu.frigo.farmafacile.presentation.screens.settings
 
+import eu.frigo.farmafacile.data.backup.BackupManager
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
@@ -35,6 +36,7 @@ class SettingsViewModelOptInTest {
     private lateinit var settingsRepo: SettingsRepository
     private lateinit var reminderScheduler: ReminderScheduler
     private lateinit var catalogSyncScheduler: CatalogSyncScheduler
+    private lateinit var backupManager: BackupManager
 
     private val autoSyncFlow = MutableStateFlow(false)
     private val aifaLastUpdatedFlow = MutableStateFlow<Long?>(null)
@@ -47,6 +49,7 @@ class SettingsViewModelOptInTest {
         settingsRepo = mockk(relaxed = true)
         reminderScheduler = mockk(relaxed = true)
         catalogSyncScheduler = mockk(relaxed = true)
+        backupManager = mockk(relaxed = true)
 
         every { aifaRepo.getCatalogLastUpdatedTimestamp() } returns aifaLastUpdatedFlow
         every { aifaRepo.getCatalogTotalCount() } returns flowOf(0)
@@ -63,7 +66,7 @@ class SettingsViewModelOptInTest {
 
     @Test
     fun `auto sync is disabled by default and never-downloaded catalog is not marked outdated`() = runTest {
-        val viewModel = SettingsViewModel(aifaRepo, deviceRepo, settingsRepo, reminderScheduler, catalogSyncScheduler)
+        val viewModel = SettingsViewModel(aifaRepo, deviceRepo, settingsRepo, reminderScheduler, catalogSyncScheduler, backupManager)
         val collectJob = launch { viewModel.uiState.collect {} }
         advanceUntilIdle()
 
@@ -75,7 +78,7 @@ class SettingsViewModelOptInTest {
 
     @Test
     fun `enabling and disabling catalog auto sync updates preference and schedules or cancels worker`() = runTest {
-        val viewModel = SettingsViewModel(aifaRepo, deviceRepo, settingsRepo, reminderScheduler, catalogSyncScheduler)
+        val viewModel = SettingsViewModel(aifaRepo, deviceRepo, settingsRepo, reminderScheduler, catalogSyncScheduler, backupManager)
         val collectJob = launch { viewModel.uiState.collect {} }
         advanceUntilIdle()
 
@@ -94,7 +97,7 @@ class SettingsViewModelOptInTest {
     @Test
     fun `catalog previously downloaded more than 45 days ago is marked outdated`() = runTest {
         aifaLastUpdatedFlow.value = System.currentTimeMillis() - (50L * 24 * 60 * 60 * 1000)
-        val viewModel = SettingsViewModel(aifaRepo, deviceRepo, settingsRepo, reminderScheduler, catalogSyncScheduler)
+        val viewModel = SettingsViewModel(aifaRepo, deviceRepo, settingsRepo, reminderScheduler, catalogSyncScheduler, backupManager)
         val collectJob = launch { viewModel.uiState.collect {} }
         advanceUntilIdle()
 
