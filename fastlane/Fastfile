@@ -103,4 +103,31 @@ platform :android do
       skip_upload_screenshots: options.fetch(:skip_screenshots, false)
     )
   end
+
+  desc "Deploy a prebuilt Play AAB with optional mapping, track, validate_only and staged metadata_path"
+  lane :play_deploy do |options|
+    aab_path = options[:aab] || "app/build/outputs/bundle/playRelease/app-play-release.aab"
+    mapping_path = options[:mapping]
+    track = options[:track] || "internal"
+    validate_only = options[:validate_only].to_s == "true"
+    metadata_path = options[:metadata_path] || "fastlane/metadata/android"
+    release_status = options[:release_status] || (track == "internal" ? "draft" : "completed")
+
+    upload_params = {
+      track: track,
+      release_status: release_status,
+      aab: aab_path,
+      metadata_path: metadata_path,
+      validate_only: validate_only,
+      skip_upload_apk: true,
+      skip_upload_metadata: false,
+      skip_upload_changelogs: false,
+      skip_upload_images: true,
+      skip_upload_screenshots: false
+    }
+    upload_params[:mapping] = mapping_path if mapping_path && File.exist?(mapping_path)
+    upload_params[:json_key] = options[:json_key] if options[:json_key] && !options[:json_key].empty?
+
+    upload_to_play_store(upload_params)
+  end
 end
