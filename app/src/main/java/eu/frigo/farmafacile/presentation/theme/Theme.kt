@@ -8,7 +8,53 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+
+@Immutable
+data class ExtendedColors(
+    val expiredText: Color,
+    val expiredContainer: Color,
+    val criticalText: Color,
+    val criticalContainer: Color,
+    val warningText: Color,
+    val warningContainer: Color,
+    val goodText: Color,
+    val goodContainer: Color
+)
+
+val LightExtendedColors = ExtendedColors(
+    expiredText = ExpiryExpiredRed,
+    expiredContainer = ExpiryExpiredRedContainer,
+    criticalText = ExpiryCriticalRed,
+    criticalContainer = ExpiryExpiredRedContainer,
+    warningText = ExpiryWarningAmberText,
+    warningContainer = ExpiryWarningAmberContainer,
+    goodText = ExpiryGoodGreen,
+    goodContainer = ExpiryGoodGreenContainer
+)
+
+val DarkExtendedColors = ExtendedColors(
+    expiredText = ExpiryExpiredRedDark,
+    expiredContainer = ExpiryExpiredRedContainerDark,
+    criticalText = ExpiryCriticalRedDark,
+    criticalContainer = ExpiryCriticalRedContainerDark,
+    warningText = ExpiryWarningAmberDark,
+    warningContainer = ExpiryWarningAmberContainerDark,
+    goodText = ExpiryGoodGreenDark,
+    goodContainer = ExpiryGoodGreenContainerDark
+)
+
+val LocalExtendedColors = staticCompositionLocalOf { LightExtendedColors }
+
+object FarmaFacileThemeTokens {
+    val extendedColors: ExtendedColors
+        @Composable
+        get() = LocalExtendedColors.current
+}
 
 private val DarkColorScheme = darkColorScheme(
     primary = PrimaryContainerGreen,
@@ -50,10 +96,13 @@ fun FarmaFacileTheme(
         darkTheme -> DarkColorScheme
         else -> LightColorScheme
     }
+    val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalExtendedColors provides extendedColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

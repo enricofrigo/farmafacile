@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import eu.frigo.farmafacile.domain.model.ThemeMode
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -43,6 +44,8 @@ class SettingsRepositoryImpl @Inject constructor(
         private val KEY_CATALOG_AUTO_SYNC_ENABLED = booleanPreferencesKey("key_catalog_auto_sync_enabled")
         private val KEY_CATALOG_BANNER_DISMISSED = booleanPreferencesKey("key_catalog_banner_dismissed")
         private val KEY_DEFAULT_LIST_ID = stringPreferencesKey("key_default_list_id")
+        private val KEY_THEME_MODE = stringPreferencesKey("key_theme_mode")
+        private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("key_dynamic_color")
     }
 
     override fun getExpiryReminderDays(): Flow<Int> = dataStore.data
@@ -106,6 +109,33 @@ class SettingsRepositoryImpl @Inject constructor(
             } else {
                 prefs[KEY_DEFAULT_LIST_ID] = listId
             }
+        }
+    }
+
+    override fun getThemeMode(): Flow<ThemeMode> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs ->
+            prefs[KEY_THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+                ?: ThemeMode.SYSTEM
+        }
+
+    override suspend fun setThemeMode(mode: ThemeMode) {
+        dataStore.edit { prefs ->
+            prefs[KEY_THEME_MODE] = mode.name
+        }
+    }
+
+    override fun isDynamicColorEnabled(): Flow<Boolean> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs -> prefs[KEY_DYNAMIC_COLOR] ?: true }
+
+    override suspend fun setDynamicColorEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DYNAMIC_COLOR] = enabled
         }
     }
 }

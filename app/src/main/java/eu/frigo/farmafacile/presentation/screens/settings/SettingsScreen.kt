@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,18 +23,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.frigo.farmafacile.BuildConfig
+import eu.frigo.farmafacile.R
 import eu.frigo.farmafacile.data.backup.BackupManager
+import eu.frigo.farmafacile.domain.model.AppLanguage
 import eu.frigo.farmafacile.domain.model.SyncProgress
-import eu.frigo.farmafacile.presentation.theme.ExpiryWarningAmber
-import eu.frigo.farmafacile.presentation.theme.ExpiryWarningAmberContainer
-import eu.frigo.farmafacile.presentation.theme.ExpiryWarningAmberText
+import eu.frigo.farmafacile.domain.model.ThemeMode
+import eu.frigo.farmafacile.presentation.theme.FarmaFacileThemeTokens
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -47,6 +52,7 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val extendedColors = FarmaFacileThemeTokens.extendedColors
 
     var hasNotificationPermission by remember {
         mutableStateOf(isNotificationPermissionGranted(context))
@@ -54,9 +60,13 @@ fun SettingsScreen(
     var canScheduleExactAlarms by remember {
         mutableStateOf(isExactAlarmPermissionGranted(context))
     }
+    var selectedLanguage by remember {
+        mutableStateOf(currentAppLanguage())
+    }
+    var languageMenuExpanded by remember { mutableStateOf(false) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) viewModel.exportBackup(uri)
     }
@@ -72,29 +82,34 @@ fun SettingsScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotificationPermission = isNotificationPermissionGranted(context)
                 canScheduleExactAlarms = isExactAlarmPermissionGranted(context)
+                selectedLanguage = currentAppLanguage()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
     val dateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
         .withZone(ZoneId.systemDefault())
 
     val lastUpdatedText = state.lastUpdatedTimestamp?.let {
         dateFormatter.format(Instant.ofEpochMilli(it))
-    } ?: "Mai sincronizzato"
+    } ?: stringResource(R.string.settings_never_synced)
 
     val devicesLastUpdatedText = state.devicesLastUpdatedTimestamp?.let {
         dateFormatter.format(Instant.ofEpochMilli(it))
-    } ?: "Mai sincronizzato"
+    } ?: stringResource(R.string.settings_never_synced)
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Impostazioni", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.settings_title), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back)
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -112,8 +127,215 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. AIFA Database Section
-            Text("Catalogo Farmaci AIFA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            // 1. Appearance & General (Language, Theme, Dynamic Colors)
+            Text(
+                stringResource(R.string.settings_section_appearance),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Language selector dropdown
+                    ExposedDropdownMenuBox(
+                        expanded = languageMenuExpanded,
+                        onExpandedChange = { languageMenuExpanded = !languageMenuExpanded }
+                    ) {
+                        OutlinedTextField(
+                            value = languageDisplayName(selectedLanguage),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(stringResource(R.string.settings_language_label)) },
+                            leadingIcon = { Icon(Icons.Default.Language, contentDescription = null) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = languageMenuExpanded) },
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = languageMenuExpanded,
+                            onDismissRequest = { languageMenuExpanded = false }
+                        ) {
+                            AppLanguage.entries.forEach { lang ->
+                                DropdownMenuItem(
+                                    text = { Text(languageDisplayName(lang)) },
+                                    leadingIcon = if (lang == selectedLanguage) {
+                                        { Icon(Icons.Default.Check, contentDescription = null) }
+                                    } else null,
+                                    onClick = {
+                                        languageMenuExpanded = false
+                                        selectedLanguage = lang
+                                        applyAppLanguage(lang)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // Theme selector
+                    Text(
+                        stringResource(R.string.settings_theme_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            ThemeMode.SYSTEM to R.string.settings_theme_system,
+                            ThemeMode.LIGHT to R.string.settings_theme_light,
+                            ThemeMode.DARK to R.string.settings_theme_dark
+                        ).forEach { (mode, labelRes) ->
+                            FilterChip(
+                                selected = state.themeMode == mode,
+                                onClick = { viewModel.setThemeMode(mode) },
+                                label = { Text(stringResource(labelRes)) }
+                            )
+                        }
+                    }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    stringResource(R.string.settings_dynamic_color_title),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    stringResource(R.string.settings_dynamic_color_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = state.dynamicColorEnabled,
+                                onCheckedChange = { viewModel.setDynamicColorEnabled(it) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // 2. Expiry & Reminders Section
+            Text(
+                stringResource(R.string.settings_section_reminders),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        stringResource(R.string.settings_expiry_lead_time),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(7, 15, 30).forEach { days ->
+                            FilterChip(
+                                selected = state.expiryReminderDays == days,
+                                onClick = { viewModel.setExpiryDays(days) },
+                                label = { Text(stringResource(R.string.settings_days_before, days)) }
+                            )
+                        }
+                    }
+
+                    if (!hasNotificationPermission) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = extendedColors.warningContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    stringResource(R.string.settings_notif_disabled_title),
+                                    fontWeight = FontWeight.Bold,
+                                    color = extendedColors.warningText
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    stringResource(R.string.settings_notif_disabled_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extendedColors.warningText
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                TextButton(onClick = { openNotificationSettings(context) }) {
+                                    Text(
+                                        stringResource(R.string.settings_open_notif),
+                                        color = extendedColors.warningText,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!canScheduleExactAlarms) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = extendedColors.warningContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    stringResource(R.string.settings_exact_alarm_title),
+                                    fontWeight = FontWeight.Bold,
+                                    color = extendedColors.warningText
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    stringResource(R.string.settings_exact_alarm_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extendedColors.warningText
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                TextButton(onClick = { openExactAlarmSettings(context) }) {
+                                    Text(
+                                        stringResource(R.string.settings_allow_exact_alarm),
+                                        color = extendedColors.warningText,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // 3. Offline Catalogs (AIFA & RDM)
+            Text(
+                stringResource(R.string.settings_section_catalogs),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -127,29 +349,33 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("Ultimo aggiornamento AIFA:", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.settings_aifa_last_update), style = MaterialTheme.typography.bodyMedium)
                             Text(lastUpdatedText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
                         }
-                        Text("${state.totalCatalogCount} record", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            stringResource(R.string.settings_records_count, state.totalCatalogCount),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
 
                     if (state.isCatalogOutdated) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = ExpiryWarningAmberContainer,
+                            color = extendedColors.warningContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Warning, contentDescription = null, tint = ExpiryWarningAmber)
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = extendedColors.warningText)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    "Catalogo AIFA più vecchio di 45 giorni.",
+                                    stringResource(R.string.settings_aifa_outdated),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = ExpiryWarningAmber,
+                                    color = extendedColors.warningText,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -161,7 +387,7 @@ fun SettingsScreen(
                     if (state.isSyncing) {
                         SyncProgressIndicator(
                             progress = state.aifaProgress,
-                            defaultMessage = "Preparazione download AIFA..."
+                            defaultMessage = stringResource(R.string.settings_aifa_preparing)
                         )
                     } else {
                         Button(
@@ -170,16 +396,11 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.CloudDownload, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Aggiorna Catalogo AIFA Ora")
+                            Text(stringResource(R.string.settings_aifa_update_now))
                         }
                     }
                 }
             }
-
-            HorizontalDivider()
-
-            // 2. Medical Devices Section (Ministero della Salute)
-            Text("Dispositivi Medici (Ministero della Salute)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -193,10 +414,14 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("Ultimo aggiornamento Dispositivi:", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.settings_rdm_last_update), style = MaterialTheme.typography.bodyMedium)
                             Text(devicesLastUpdatedText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
                         }
-                        Text("${state.totalDevicesCount} dispositivi", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            stringResource(R.string.settings_devices_count, state.totalDevicesCount),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -204,7 +429,7 @@ fun SettingsScreen(
                     if (state.isSyncingDevices) {
                         SyncProgressIndicator(
                             progress = state.devicesProgress,
-                            defaultMessage = "Preparazione download dispositivi medici..."
+                            defaultMessage = stringResource(R.string.settings_rdm_preparing)
                         )
                     } else {
                         Button(
@@ -213,7 +438,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.MedicalServices, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Aggiorna Catalogo Dispositivi Medici")
+                            Text(stringResource(R.string.settings_rdm_update_now))
                         }
                     }
                 }
@@ -233,12 +458,12 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            "Aggiornamento mensile automatico (Wi-Fi)",
+                            stringResource(R.string.settings_auto_sync_title),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            "Disattivato per default: attiva solo se desideri aggiornare periodicamente i cataloghi AIFA e RDM in background.",
+                            stringResource(R.string.settings_auto_sync_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -252,93 +477,12 @@ fun SettingsScreen(
 
             HorizontalDivider()
 
-            // 3. Expiry Notifications Section
-            Text("Notifiche Scadenza", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Anticipo notifica prima della data di scadenza:",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(7, 15, 30).forEach { days ->
-                            FilterChip(
-                                selected = state.expiryReminderDays == days,
-                                onClick = { viewModel.setExpiryDays(days) },
-                                label = { Text("$days giorni prima") }
-                            )
-                        }
-                    }
-
-                    if (!hasNotificationPermission) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = ExpiryWarningAmberContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(
-                                    "Notifiche disabilitate",
-                                    fontWeight = FontWeight.Bold,
-                                    color = ExpiryWarningAmberText
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    "Abilita il permesso notifiche nelle impostazioni di sistema per ricevere avvisi di scadenza e dosi.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ExpiryWarningAmberText
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                TextButton(onClick = { openNotificationSettings(context) }) {
-                                    Text("Apri Impostazioni Notifiche", color = ExpiryWarningAmberText, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    if (!canScheduleExactAlarms) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = ExpiryWarningAmberContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(
-                                    "Sveglie esatte non consentite",
-                                    fontWeight = FontWeight.Bold,
-                                    color = ExpiryWarningAmberText
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    "Senza questo permesso i promemoria delle dosi potrebbero subire ritardi in modalità risparmio energetico.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ExpiryWarningAmberText
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                TextButton(onClick = { openExactAlarmSettings(context) }) {
-                                    Text("Consenti Sveglie Esatte", color = ExpiryWarningAmberText, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            // 4. Local JSON Backup & Restore (SAF)
-            Text("Backup e Ripristino Locale", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            // 4. Backup, Privacy & App Info
+            Text(
+                stringResource(R.string.settings_section_backup_info),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -347,7 +491,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        "Esporta o ripristina liste, prodotti, PAO, posologie e storico dosi in un file JSON locale. I cataloghi pubblici AIFA/RDM non vengono inclusi.",
+                        stringResource(R.string.settings_backup_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -360,15 +504,47 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.UploadFile, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Esporta Backup JSON")
+                            Text(stringResource(R.string.settings_backup_export))
                         }
                         OutlinedButton(
-                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                            onClick = { importBackupLauncher.launch(arrayOf("application/octet-stream", "application/json", "text/plain", "*/*")) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Ripristina da Backup JSON")
+                            Text(stringResource(R.string.settings_backup_import))
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Text(
+                        stringResource(R.string.settings_app_version, BuildConfig.VERSION_NAME, BuildConfig.FLAVOR),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        stringResource(R.string.settings_license),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                stringResource(R.string.settings_medical_disclaimer_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                stringResource(R.string.settings_medical_disclaimer_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -380,11 +556,11 @@ fun SettingsScreen(
     state.message?.let { msg ->
         AlertDialog(
             onDismissRequest = { viewModel.clearFeedback() },
-            title = { Text("Operazione Completata") },
+            title = { Text(stringResource(R.string.title_done)) },
             text = { Text(msg) },
             confirmButton = {
                 TextButton(onClick = { viewModel.clearFeedback() }) {
-                    Text("OK")
+                    Text(stringResource(R.string.action_ok))
                 }
             }
         )
@@ -393,15 +569,36 @@ fun SettingsScreen(
     state.errorMessage?.let { err ->
         AlertDialog(
             onDismissRequest = { viewModel.clearFeedback() },
-            title = { Text("Errore") },
+            title = { Text(stringResource(R.string.title_error)) },
             text = { Text(err) },
             confirmButton = {
                 TextButton(onClick = { viewModel.clearFeedback() }) {
-                    Text("OK")
+                    Text(stringResource(R.string.action_ok))
                 }
             }
         )
     }
+}
+
+@Composable
+private fun languageDisplayName(language: AppLanguage): String = when (language) {
+    AppLanguage.SYSTEM -> stringResource(R.string.settings_language_system)
+    AppLanguage.ENGLISH -> stringResource(R.string.settings_language_english)
+    AppLanguage.ITALIAN -> stringResource(R.string.settings_language_italian)
+}
+
+private fun currentAppLanguage(): AppLanguage {
+    val locales = AppCompatDelegate.getApplicationLocales()
+    return if (locales.isEmpty) AppLanguage.SYSTEM else AppLanguage.fromTag(locales.toLanguageTags())
+}
+
+private fun applyAppLanguage(language: AppLanguage) {
+    val localeList = if (language == AppLanguage.SYSTEM) {
+        LocaleListCompat.getEmptyLocaleList()
+    } else {
+        LocaleListCompat.forLanguageTags(language.languageTag)
+    }
+    AppCompatDelegate.setApplicationLocales(localeList)
 }
 
 @Composable
@@ -423,7 +620,7 @@ fun SyncProgressIndicator(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "📥 Download in corso (${progress.downloadedMb} / ${progress.totalMb} MB)",
+                        text = "📥 Download (${progress.downloadedMb} / ${progress.totalMb} MB)",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
@@ -452,7 +649,7 @@ fun SyncProgressIndicator(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "⚙️ Caricamento nel database: ${progress.formattedImportedCount} record",
+                        text = "⚙️ ${progress.formattedImportedCount} record",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )

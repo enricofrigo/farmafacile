@@ -9,6 +9,7 @@ import eu.frigo.farmafacile.data.local.user.DoseLogEntity
 import eu.frigo.farmafacile.data.local.user.MedTrackUserDatabase
 import eu.frigo.farmafacile.data.local.user.MedicineListEntity
 import eu.frigo.farmafacile.data.local.user.UserMedicineEntity
+import eu.frigo.farmafacile.domain.model.ThemeMode
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
@@ -77,6 +78,8 @@ class BackupRestoreDisasterRecoveryE2ETest {
         every { deviceRepo.getDevicesTotalCount() } returns flowOf(0)
         every { settingsRepo.getExpiryReminderDays() } returns flowOf(30)
         every { settingsRepo.isCatalogAutoSyncEnabled() } returns flowOf(false)
+        every { settingsRepo.getThemeMode() } returns flowOf(ThemeMode.SYSTEM)
+        every { settingsRepo.isDynamicColorEnabled() } returns flowOf(true)
 
         val backupManager = BackupManager(
             context = context,

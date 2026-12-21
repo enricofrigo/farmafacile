@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import eu.frigo.farmafacile.data.backup.BackupManager
 import eu.frigo.farmafacile.domain.model.SyncProgress
+import eu.frigo.farmafacile.domain.model.ThemeMode
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
@@ -32,6 +33,9 @@ data class SettingsUiState(
     val devicesProgress: SyncProgress? = null,
     // Opt-in periodic catalog sync
     val isCatalogAutoSyncEnabled: Boolean = false,
+    // Appearance
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColorEnabled: Boolean = true,
     // Notifications
     val expiryReminderDays: Int = 30,
     // Local JSON Backup & Restore
@@ -65,6 +69,8 @@ class SettingsViewModel @Inject constructor(
         medicalDeviceRepository.getDevicesTotalCount(),
         settingsRepository.getExpiryReminderDays(),
         settingsRepository.isCatalogAutoSyncEnabled(),
+        settingsRepository.getThemeMode(),
+        settingsRepository.isDynamicColorEnabled(),
         _isSyncing,
         _aifaProgress,
         _isSyncingDevices,
@@ -79,13 +85,15 @@ class SettingsViewModel @Inject constructor(
         val devCount = params[3] as Int
         val expiryDays = params[4] as Int
         val autoSyncEnabled = params[5] as Boolean
-        val syncing = params[6] as Boolean
-        val aifaProg = params[7] as? SyncProgress
-        val syncingDev = params[8] as Boolean
-        val devProg = params[9] as? SyncProgress
-        val backupInProgress = params[10] as Boolean
-        val msg = params[11] as? String
-        val error = params[12] as? String
+        val themeMode = params[6] as ThemeMode
+        val dynamicColor = params[7] as Boolean
+        val syncing = params[8] as Boolean
+        val aifaProg = params[9] as? SyncProgress
+        val syncingDev = params[10] as Boolean
+        val devProg = params[11] as? SyncProgress
+        val backupInProgress = params[12] as Boolean
+        val msg = params[13] as? String
+        val error = params[14] as? String
 
         val isOutdated = lastUpdated != null && (System.currentTimeMillis() - lastUpdated > 45L * 24 * 60 * 60 * 1000)
 
@@ -100,6 +108,8 @@ class SettingsViewModel @Inject constructor(
             isSyncingDevices = syncingDev,
             devicesProgress = devProg,
             isCatalogAutoSyncEnabled = autoSyncEnabled,
+            themeMode = themeMode,
+            dynamicColorEnabled = dynamicColor,
             expiryReminderDays = expiryDays,
             isBackupInProgress = backupInProgress,
             message = msg,
@@ -157,6 +167,18 @@ class SettingsViewModel @Inject constructor(
             } else {
                 catalogSyncScheduler.cancelMonthlySync()
             }
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            settingsRepository.setThemeMode(mode)
+        }
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setDynamicColorEnabled(enabled)
         }
     }
 

@@ -13,9 +13,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.frigo.farmafacile.R
 import eu.frigo.farmafacile.domain.model.MedicineList
 import eu.frigo.farmafacile.domain.model.SyncProgress
 import eu.frigo.farmafacile.presentation.theme.*
@@ -30,22 +32,16 @@ fun ListsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(state.autoOpenListId) {
-        val targetId = state.autoOpenListId ?: return@LaunchedEffect
-        viewModel.consumeAutoOpenList()
-        onListSelected(targetId)
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("FarmaFacile - Le Mie Liste", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.lists_title), fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = onNavigateToDosage) {
-                        Icon(Icons.Default.Medication, contentDescription = "Dosi Oggi")
+                        Icon(Icons.Default.Medication, contentDescription = stringResource(R.string.lists_today_doses))
                     }
                     IconButton(onClick = onNavigateToSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Impostazioni")
+                        Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.lists_settings))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -95,12 +91,12 @@ fun ListsScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Cataloghi offline AIFA / RDM (opzionali)",
+                                    text = stringResource(R.string.lists_banner_optin_title),
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                                 Text(
-                                    text = "Scarica i cataloghi pubblici per riconoscere automaticamente farmaci e dispositivi medici offline.",
+                                    text = stringResource(R.string.lists_banner_optin_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
@@ -112,11 +108,11 @@ fun ListsScreen(
                             horizontalArrangement = Arrangement.End
                         ) {
                             TextButton(onClick = { viewModel.dismissCatalogBanner() }) {
-                                Text("Ignora")
+                                Text(stringResource(R.string.action_dismiss))
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(onClick = { viewModel.syncCatalogNow() }) {
-                                Text("Scarica ora")
+                                Text(stringResource(R.string.lists_banner_download_now))
                             }
                         }
                     }
@@ -254,12 +250,19 @@ fun ListsScreen(
                 }
             }
 
-            if (state.lists.isEmpty()) {
+            if (state.isLoading) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Nessuna lista presente. Creane una con il pulsante +")
+                    CircularProgressIndicator()
+                }
+            } else if (state.lists.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(stringResource(R.string.lists_empty))
                 }
             } else {
                 LazyColumn(
@@ -384,7 +387,7 @@ fun ListCard(
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Text(
-                                text = "Predefinita",
+                                text = stringResource(R.string.lists_default_badge),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontWeight = FontWeight.SemiBold,
@@ -403,37 +406,39 @@ fun ListCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "${item.totalCount} prodotti",
+                        text = stringResource(R.string.lists_products_count, item.totalCount),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
                     if (item.expiredCount > 0) {
                         Text(
-                            text = "• ${item.expiredCount} scaduti",
+                            text = stringResource(R.string.lists_expired_count, item.expiredCount),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = ExpiryExpiredRed,
+                            color = FarmaFacileThemeTokens.extendedColors.expiredText,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     if (item.criticalCount > 0) {
                         Text(
-                            text = "• ${item.criticalCount} in scadenza",
+                            text = stringResource(R.string.lists_expiring_count, item.criticalCount),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = ExpiryCriticalRed,
+                            color = FarmaFacileThemeTokens.extendedColors.criticalText,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
-            IconButton(onClick = onToggleDefault) {
+            IconButton(onClick = onToggleDefault, modifier = Modifier.size(48.dp)) {
                 Icon(
                     imageVector = if (isDefault) Icons.Default.Star else Icons.Default.StarOutline,
-                    contentDescription = if (isDefault) "Rimuovi come lista predefinita" else "Imposta come lista predefinita",
+                    contentDescription = stringResource(
+                        if (isDefault) R.string.lists_unset_default else R.string.lists_set_default
+                    ),
                     tint = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = "Elimina lista", tint = MaterialTheme.colorScheme.error)
+            IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = stringResource(R.string.lists_delete_list), tint = MaterialTheme.colorScheme.error)
             }
         }
     }

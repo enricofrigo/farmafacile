@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -77,34 +78,14 @@ class ListsViewModelDefaultListTest {
     }
 
     @Test
-    fun `emits autoOpenListId only once when configured default list exists`() = runTest {
+    fun `exposes defaultListId and clears isLoading once data arrives`() = runTest {
         defaultListIdFlow.value = "home"
         val vm = ListsViewModel(listRepo, medRepo, aifaRepo, deviceRepo, settingsRepo, reminderScheduler)
         val collectJob = launch { vm.uiState.collect {} }
         advanceUntilIdle()
 
+        assertFalse(vm.uiState.value.isLoading)
         assertEquals("home", vm.uiState.value.defaultListId)
-        assertEquals("home", vm.uiState.value.autoOpenListId)
-
-        vm.consumeAutoOpenList()
-        advanceUntilIdle()
-        assertNull(vm.uiState.value.autoOpenListId)
-
-        // Subsequent emission does NOT re-trigger auto-open
-        listsFlow.value = listsFlow.value + MedicineList(id = "office", name = "Ufficio")
-        advanceUntilIdle()
-        assertNull(vm.uiState.value.autoOpenListId)
-        collectJob.cancel()
-    }
-
-    @Test
-    fun `does not auto-open when default list id does not exist`() = runTest {
-        defaultListIdFlow.value = "deleted-id"
-        val vm = ListsViewModel(listRepo, medRepo, aifaRepo, deviceRepo, settingsRepo, reminderScheduler)
-        val collectJob = launch { vm.uiState.collect {} }
-        advanceUntilIdle()
-
-        assertNull(vm.uiState.value.autoOpenListId)
         collectJob.cancel()
     }
 

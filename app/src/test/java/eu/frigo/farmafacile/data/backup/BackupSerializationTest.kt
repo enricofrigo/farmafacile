@@ -117,10 +117,11 @@ class BackupSerializationTest {
     }
 
     @Test
-    fun `sanitizeBackupFileName blocks path traversal and enforces json extension`() {
-        assertEquals("evil.json", BackupSerializer.sanitizeBackupFileName("../../etc/evil"))
+    fun `sanitizeBackupFileName blocks path traversal and enforces ffb extension while keeping legacy json`() {
+        assertEquals("evil.ffb", BackupSerializer.sanitizeBackupFileName("../../etc/evil"))
         assertEquals("backup.json", BackupSerializer.sanitizeBackupFileName("C:\\temp\\..\\backup.json"))
-        assertEquals("farmafacile_backup.json", BackupSerializer.sanitizeBackupFileName(".../"))
-        assertEquals("my_backup1.json", BackupSerializer.sanitizeBackupFileName("my backup\u00001"))
+        assertEquals("backup.ffb", BackupSerializer.sanitizeBackupFileName("C:\\temp\\..\\backup.ffb"))
+        assertEquals("farmafacile_backup.ffb", BackupSerializer.sanitizeBackupFileName(".../"))
+        assertEquals("my_backup1.ffb", BackupSerializer.sanitizeBackupFileName("my backup\u00001"))
     }
 }

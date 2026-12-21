@@ -54,7 +54,13 @@ fun FarmaFacileNavGraph(
             val viewModel: ListDetailViewModel = hiltViewModel()
             ListDetailScreen(
                 viewModel = viewModel,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(Screen.Lists.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                },
                 onNavigateToScanner = { listId ->
                     navController.navigate(Screen.Scanner.createRoute(listId))
                 },
@@ -63,6 +69,9 @@ fun FarmaFacileNavGraph(
                 },
                 onNavigateToEdit = { listId, medId ->
                     navController.navigate(Screen.AddEditMedicine.createRoute(listId, medicineId = medId))
+                },
+                onNavigateToSettings = {
+                    navController.navigate(Screen.Settings.route)
                 }
             )
         }

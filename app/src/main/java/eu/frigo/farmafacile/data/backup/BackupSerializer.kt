@@ -63,7 +63,14 @@ object BackupSerializer {
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
             .trimStart('.')
         val base = if (cleaned.isBlank()) "farmafacile_backup" else cleaned
-        val safeName = if (base.endsWith(".json", ignoreCase = true)) base else "$base.json"
+        val safeName = if (
+            base.endsWith(".ffb", ignoreCase = true) ||
+            base.endsWith(".json", ignoreCase = true)
+        ) {
+            base
+        } else {
+            "$base.ffb"
+        }
         return File(safeName).name
     }
 }

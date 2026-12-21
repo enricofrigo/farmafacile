@@ -7,6 +7,7 @@ package eu.frigo.farmafacile.presentation.screens.scanner
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
@@ -35,12 +36,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.frigo.farmafacile.R
 import eu.frigo.farmafacile.presentation.theme.ExpiryWarningAmber
 import eu.frigo.farmafacile.presentation.theme.ExpiryWarningAmberContainer
 import java.time.LocalDate
@@ -96,6 +99,21 @@ fun ScannerScreen(
     LaunchedEffect(state.saveSuccess) {
         if (state.saveSuccess) {
             onNavigateBack()
+        }
+    }
+
+    val isCodeDetectedAndSearching = !state.isScanning &&
+        !state.showResultDialog &&
+        !state.isProcessingPhoto &&
+        state.scannedBarcodeData != null
+
+    LaunchedEffect(isCodeDetectedAndSearching) {
+        if (isCodeDetectedAndSearching) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.scanner_code_read_searching),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -205,7 +223,11 @@ fun ScannerScreen(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .size(260.dp)
-                            .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+                            .border(
+                                width = if (isCodeDetectedAndSearching) 4.dp else 2.dp,
+                                color = if (isCodeDetectedAndSearching) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
+                                shape = RoundedCornerShape(16.dp)
+                            )
                     )
 
                     // Top-end camera controls: Torch & Zoom 1x/2x
@@ -249,6 +271,36 @@ fun ScannerScreen(
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                    }
+
+                    if (state.isWaitingForExpiryScan) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(end = 110.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.scanner_waiting_expiry_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                TextButton(
+                                    onClick = { viewModel.cancelExpiryFollowUpScan() },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) {
+                                    Text(stringResource(R.string.action_cancel), fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
 
@@ -329,6 +381,7 @@ fun ScannerScreen(
                     onManualNameChange = { viewModel.onManualNameChanged(it) },
                     onManualAiChange = { viewModel.onManualActiveIngredientChanged(it) },
                     onManualExpiryChange = { viewModel.onManualExpiryDateChanged(it) },
+                    onScanExpiryLater = { viewModel.startExpiryFollowUpScan() },
                     onSelectAifaSuggestion = { viewModel.selectAifaSuggestion(it) },
                     onSelectDeviceSuggestion = { viewModel.selectDeviceSuggestion(it) },
                     onQuantityChange = { viewModel.onQuantityChanged(it) },
@@ -360,6 +413,7 @@ fun ScanResultDialog(
     onManualNameChange: (String) -> Unit,
     onManualAiChange: (String) -> Unit,
     onManualExpiryChange: (LocalDate?) -> Unit,
+    onScanExpiryLater: () -> Unit = {},
     onSelectAifaSuggestion: (eu.frigo.farmafacile.domain.model.AifaMedicine) -> Unit,
     onSelectDeviceSuggestion: (eu.frigo.farmafacile.domain.model.MedicalDevice) -> Unit,
     onQuantityChange: (Int) -> Unit,
@@ -569,8 +623,16 @@ fun ScanResultDialog(
                     Text(text = "Seriale: $it", style = MaterialTheme.typography.bodySmall)
                 }
 
-                // Quick Month/Year Expiry Picker (100% FOSS) when barcode doesn't encode expiry (e.g. Code 32 / EAN-13)
+                // Quick Month/Year Expiry Picker (100% FOSS) + Follow-up DataMatrix scan when expiry is missing
                 if (parsed?.expirationDate == null) {
+                    OutlinedButton(
+                        onClick = onScanExpiryLater,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.scanner_scan_expiry_later))
+                    }
                     QuickMonthYearExpiryPicker(
                         selectedDate = state.manualExpiryDate,
                         onDateSelected = onManualExpiryChange

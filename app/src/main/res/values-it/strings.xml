@@ -1,0 +1,94 @@
+<resources>
+    <string name="app_name">FarmaFacile</string>
+
+    <!-- Common -->
+    <string name="action_back">Indietro</string>
+    <string name="action_ok">OK</string>
+    <string name="action_cancel">Annulla</string>
+    <string name="action_delete">Elimina</string>
+    <string name="action_save">Salva</string>
+    <string name="action_create">Crea</string>
+    <string name="action_dismiss">Ignora</string>
+    <string name="action_update">Aggiorna</string>
+    <string name="title_error">Errore</string>
+    <string name="title_done">Operazione Completata</string>
+
+    <!-- Lists Screen -->
+    <string name="lists_title">FarmaFacile - Le Mie Liste</string>
+    <string name="lists_today_doses">Dosi Oggi</string>
+    <string name="lists_settings">Impostazioni</string>
+    <string name="lists_new_list">Nuova Lista</string>
+    <string name="lists_empty">Nessuna lista presente. Creane una con il pulsante +</string>
+    <string name="lists_default_badge">Predefinita</string>
+    <string name="lists_set_default">Imposta come lista predefinita</string>
+    <string name="lists_unset_default">Rimuovi come lista predefinita</string>
+    <string name="lists_delete_list">Elimina lista</string>
+    <string name="lists_banner_optin_title">Cataloghi offline AIFA / RDM (opzionali)</string>
+    <string name="lists_banner_optin_desc">Scarica i cataloghi pubblici per riconoscere automaticamente farmaci e dispositivi medici offline.</string>
+    <string name="lists_banner_download_now">Scarica ora</string>
+    <string name="lists_products_count">%1$d prodotti</string>
+    <string name="lists_expired_count">• %1$d scaduti</string>
+    <string name="lists_expiring_count">• %1$d in scadenza</string>
+
+    <!-- Detail Screen -->
+    <string name="detail_reminder_add">Aggiungi promemoria assunzione</string>
+    <string name="detail_reminder_edit">Modifica promemoria assunzione</string>
+    <string name="detail_leaflet">Bugiardino</string>
+    <string name="detail_scan">Scansiona</string>
+
+    <!-- Dosage Screen -->
+    <string name="dosage_title">Dosi di Oggi</string>
+
+    <!-- Scanner Screen -->
+    <string name="scanner_code_read_searching">Codice letto, ricerca in corso...</string>
+    <string name="scanner_scan_expiry_later">Scansiona scadenza / DataMatrix</string>
+    <string name="scanner_waiting_expiry_hint">Inquadra ora il DataMatrix per acquisire scadenza e lotto</string>
+    <string name="scanner_expiry_not_found_toast">Nessuna data di scadenza trovata in questo codice</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Impostazioni</string>
+    <string name="settings_section_appearance">Aspetto e Generale</string>
+    <string name="settings_language_label">Lingua</string>
+    <string name="settings_language_system">Predefinita di sistema</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_italian">Italiano</string>
+    <string name="settings_theme_label">Tema</string>
+    <string name="settings_theme_system">Sistema</string>
+    <string name="settings_theme_light">Chiaro</string>
+    <string name="settings_theme_dark">Scuro</string>
+    <string name="settings_dynamic_color_title">Colori dinamici</string>
+    <string name="settings_dynamic_color_desc">Usa i colori Material You dello sfondo (Android 12+).</string>
+
+    <string name="settings_section_reminders">Scadenze e Promemoria</string>
+    <string name="settings_expiry_lead_time">Anticipo notifica prima della data di scadenza:</string>
+    <string name="settings_days_before">%1$d giorni prima</string>
+    <string name="settings_notif_disabled_title">Notifiche disabilitate</string>
+    <string name="settings_notif_disabled_desc">Abilita il permesso notifiche nelle impostazioni di sistema per ricevere avvisi di scadenza e dosi.</string>
+    <string name="settings_open_notif">Apri Impostazioni Notifiche</string>
+    <string name="settings_exact_alarm_title">Sveglie esatte non consentite</string>
+    <string name="settings_exact_alarm_desc">Senza questo permesso i promemoria delle dosi potrebbero subire ritardi in modalità risparmio energetico.</string>
+    <string name="settings_allow_exact_alarm">Consenti Sveglie Esatte</string>
+
+    <string name="settings_section_catalogs">Cataloghi Offline (AIFA e RDM)</string>
+    <string name="settings_never_synced">Mai sincronizzato</string>
+    <string name="settings_aifa_last_update">Ultimo aggiornamento AIFA:</string>
+    <string name="settings_records_count">%1$d record</string>
+    <string name="settings_aifa_outdated">Catalogo AIFA più vecchio di 45 giorni.</string>
+    <string name="settings_aifa_update_now">Aggiorna Catalogo AIFA Ora</string>
+    <string name="settings_aifa_preparing">Preparazione download AIFA...</string>
+    <string name="settings_rdm_last_update">Ultimo aggiornamento Dispositivi:</string>
+    <string name="settings_devices_count">%1$d dispositivi</string>
+    <string name="settings_rdm_update_now">Aggiorna Catalogo Dispositivi Medici</string>
+    <string name="settings_rdm_preparing">Preparazione download dispositivi medici...</string>
+    <string name="settings_auto_sync_title">Aggiornamento mensile automatico (Wi-Fi)</string>
+    <string name="settings_auto_sync_desc">Disattivato per default: attiva solo se desideri aggiornare periodicamente i cataloghi AIFA e RDM in background.</string>
+
+    <string name="settings_section_backup_info">Backup, Privacy e Info App</string>
+    <string name="settings_backup_desc">Esporta o ripristina liste, prodotti, PAO, posologie e storico dosi in un file JSON locale. I cataloghi pubblici AIFA/RDM non vengono inclusi.</string>
+    <string name="settings_backup_export">Esporta Backup JSON</string>
+    <string name="settings_backup_import">Ripristina da Backup JSON</string>
+    <string name="settings_app_version">Versione %1$s (%2$s)</string>
+    <string name="settings_license">Licenza: GPL-3.0 • 100% locale e privacy-first</string>
+    <string name="settings_medical_disclaimer_title">Disclaimer Medico</string>
+    <string name="settings_medical_disclaimer_body">FarmaFacile è un assistente organizzativo personale e NON è un dispositivo medico ai sensi del Regolamento (UE) 2017/745 (MDR). Verifica sempre dosaggi e scadenze sulla confezione originale e consulta un medico o farmacista.</string>
+</resources>

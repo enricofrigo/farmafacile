@@ -34,6 +34,7 @@ import javax.inject.Inject
 data class ScannerUiState(
     val isScanning: Boolean = true,
     val isProcessingPhoto: Boolean = false,
+    val isWaitingForExpiryScan: Boolean = false,
     val scannedBarcodeData: Gs1BarcodeData? = null,
     val isCode32Scan: Boolean = false,
     val duplicateSerialMedicineName: String? = null,
@@ -83,6 +84,10 @@ class ScannerViewModel @Inject constructor(
         }
 
         val (parsedData, isCode32) = toGs1AndFlag(classified, rawValue)
+        if (_uiState.value.isWaitingForExpiryScan) {
+            mergeExpiryScanAndReturn(parsedData)
+            return
+        }
         lookupAndShowResult(
             parsedData = parsedData,
             isCode32 = isCode32,
@@ -164,6 +169,10 @@ class ScannerViewModel @Inject constructor(
             }
 
             _uiState.update { it.copy(isProcessingPhoto = false) }
+            if (_uiState.value.isWaitingForExpiryScan) {
+                mergeExpiryScanAndReturn(mergedData)
+                return@launch
+            }
             lookupAndShowResult(
                 parsedData = mergedData,
                 isCode32 = isCode32,
@@ -387,12 +396,64 @@ class ScannerViewModel @Inject constructor(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
+    /**
+     * Switches the scanner into follow-up mode to capture a missing expiry date / lot from
+     * another side of the same package (e.g. GS1 DataMatrix after reading Code 32).
+     */
+    fun startExpiryFollowUpScan() {
+        isScanningGate.set(true)
+        _uiState.update {
+            it.copy(
+                isScanning = true,
+                isWaitingForExpiryScan = true,
+                showResultDialog = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun cancelExpiryFollowUpScan() {
+        isScanningGate.set(false)
+        _uiState.update {
+            it.copy(
+                isScanning = false,
+                isWaitingForExpiryScan = false,
+                showResultDialog = true
+            )
+        }
+    }
+
+    private fun mergeExpiryScanAndReturn(followUp: Gs1BarcodeData) {
+        val existing = _uiState.value.scannedBarcodeData
+        if (followUp.expirationDate == null && followUp.lotNumber.isNullOrBlank()) {
+            // Keep scanning for a code that actually contains expiry/lot information
+            isScanningGate.set(true)
+            return
+        }
+        val merged = (existing ?: followUp).copy(
+            gtin = existing?.gtin ?: followUp.gtin,
+            expirationDate = followUp.expirationDate ?: existing?.expirationDate,
+            lotNumber = followUp.lotNumber ?: existing?.lotNumber,
+            serialNumber = followUp.serialNumber ?: existing?.serialNumber
+        )
+        _uiState.update {
+            it.copy(
+                isScanning = false,
+                isWaitingForExpiryScan = false,
+                scannedBarcodeData = merged,
+                manualExpiryDate = merged.expirationDate ?: it.manualExpiryDate,
+                showResultDialog = true
+            )
+        }
+    }
+
     fun resumeScanning() {
         isScanningGate.set(true)
         _uiState.update {
             it.copy(
                 isScanning = true,
                 isProcessingPhoto = false,
+                isWaitingForExpiryScan = false,
                 scannedBarcodeData = null,
                 isCode32Scan = false,
                 duplicateSerialMedicineName = null,

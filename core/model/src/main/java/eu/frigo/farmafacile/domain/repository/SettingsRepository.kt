@@ -1,5 +1,6 @@
 package eu.frigo.farmafacile.domain.repository
 
+import eu.frigo.farmafacile.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -14,4 +15,8 @@ interface SettingsRepository {
     suspend fun setCatalogBannerDismissed(dismissed: Boolean)
     fun getDefaultListId(): Flow<String?> = flowOf(null)
     suspend fun setDefaultListId(listId: String?) = Unit
+    fun getThemeMode(): Flow<ThemeMode> = flowOf(ThemeMode.SYSTEM)
+    suspend fun setThemeMode(mode: ThemeMode) = Unit
+    fun isDynamicColorEnabled(): Flow<Boolean> = flowOf(true)
+    suspend fun setDynamicColorEnabled(enabled: Boolean) = Unit
 }

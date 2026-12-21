@@ -32,9 +32,9 @@ data class ListWithStats(
 )
 
 data class ListsUiState(
+    val isLoading: Boolean = true,
     val lists: List<ListWithStats> = emptyList(),
     val defaultListId: String? = null,
-    val autoOpenListId: String? = null,
     val isCatalogNeverDownloaded: Boolean = false,
     val isCatalogBannerDismissed: Boolean = false,
     val isCatalogOutdated: Boolean = false,
@@ -58,7 +58,6 @@ class ListsViewModel @Inject constructor(
     private val reminderScheduler: ReminderScheduler
 ) : ViewModel() {
 
-    private var hasHandledInitialAutoOpen = false
     private val _uiState = MutableStateFlow(ListsUiState())
     val uiState: StateFlow<ListsUiState> = combine(
         _uiState,
@@ -105,27 +104,10 @@ class ListsViewModel @Inject constructor(
         val aifaOutdated = aifaLastUpdated != null && (now - aifaLastUpdated > outdatedThresholdMs)
         val devicesOutdated = devicesLastUpdated != null && (now - devicesLastUpdated > outdatedThresholdMs)
 
-        // Emit one-shot auto-open only once per app launch when the configured default list exists
-        if (!hasHandledInitialAutoOpen &&
-            !defaultListId.isNullOrBlank() &&
-            lists.any { it.id == defaultListId }
-        ) {
-            hasHandledInitialAutoOpen = true
-            _uiState.update { it.copy(autoOpenListId = defaultListId) }
-        }
-
-        val effectiveAutoOpen = if (state.autoOpenListId != null) {
-            state.autoOpenListId
-        } else if (hasHandledInitialAutoOpen) {
-            _uiState.value.autoOpenListId
-        } else {
-            null
-        }
-
         state.copy(
+            isLoading = false,
             lists = listsWithStats,
             defaultListId = defaultListId,
-            autoOpenListId = effectiveAutoOpen,
             catalogTotalCount = catalogCount,
             devicesTotalCount = devicesCount,
             isCatalogNeverDownloaded = neverDownloaded,
@@ -150,10 +132,6 @@ class ListsViewModel @Inject constructor(
             val newDefault = if (currentDefault == listId) null else listId
             settingsRepository.setDefaultListId(newDefault)
         }
-    }
-
-    fun consumeAutoOpenList() {
-        _uiState.update { it.copy(autoOpenListId = null) }
     }
 
     private fun ensureDefaultListOnce() {

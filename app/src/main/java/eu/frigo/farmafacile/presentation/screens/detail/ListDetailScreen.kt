@@ -27,9 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.frigo.farmafacile.R
 import eu.frigo.farmafacile.core.utils.ExpiryUrgencyLevel
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.presentation.theme.*
@@ -41,7 +43,8 @@ fun ListDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToScanner: (String) -> Unit,
     onNavigateToAddManual: (String) -> Unit,
-    onNavigateToEdit: (listId: String, medicineId: String) -> Unit
+    onNavigateToEdit: (listId: String, medicineId: String) -> Unit,
+    onNavigateToSettings: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -70,7 +73,12 @@ fun ListDetailScreen(
                 title = { Text(state.list?.name ?: "Farmaci Posseduti", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onNavigateToSettings, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.lists_settings))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -279,6 +287,7 @@ fun MedicineCard(
     val isOutOfStock = medicine.quantity == 0
 
     val paoPrefix = if (isPaoDriven) "PAO • " else ""
+    val extendedColors = FarmaFacileThemeTokens.extendedColors
     val (badgeBgColor, badgeTextColor, badgeLabel) = if (isOutOfStock) {
         Triple(
             MaterialTheme.colorScheme.surfaceVariant,
@@ -287,10 +296,10 @@ fun MedicineCard(
         )
     } else {
         when (status.level) {
-            ExpiryUrgencyLevel.EXPIRED -> Triple(ExpiryExpiredRedContainer, ExpiryExpiredRed, "${paoPrefix}SCADUTO")
-            ExpiryUrgencyLevel.CRITICAL -> Triple(ExpiryExpiredRedContainer, ExpiryCriticalRed, "${paoPrefix}Scade tra ${status.daysRemaining} gg")
-            ExpiryUrgencyLevel.WARNING -> Triple(ExpiryWarningAmberContainer, ExpiryWarningAmber, "${paoPrefix}Scade tra ${status.daysRemaining} gg")
-            ExpiryUrgencyLevel.GOOD -> Triple(ExpiryGoodGreenContainer, ExpiryGoodGreen, "${paoPrefix}Scade: ${effectiveDate ?: "N/D"}")
+            ExpiryUrgencyLevel.EXPIRED -> Triple(extendedColors.expiredContainer, extendedColors.expiredText, "${paoPrefix}SCADUTO")
+            ExpiryUrgencyLevel.CRITICAL -> Triple(extendedColors.criticalContainer, extendedColors.criticalText, "${paoPrefix}Scade tra ${status.daysRemaining} gg")
+            ExpiryUrgencyLevel.WARNING -> Triple(extendedColors.warningContainer, extendedColors.warningText, "${paoPrefix}Scade tra ${status.daysRemaining} gg")
+            ExpiryUrgencyLevel.GOOD -> Triple(extendedColors.goodContainer, extendedColors.goodText, "${paoPrefix}Scade: ${effectiveDate ?: "N/D"}")
             ExpiryUrgencyLevel.UNKNOWN -> Triple(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, "Scadenza non impostata")
         }
     }
@@ -447,26 +456,26 @@ fun MedicineCard(
                     Text("Bugiardino", style = MaterialTheme.typography.labelMedium)
                 }
 
-                // Quantity Controls
+                // Quantity Controls (48dp touch targets for accessibility)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     IconButton(
                         onClick = { onQuantityChange(-1) },
                         enabled = medicine.quantity > 0,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.Default.Remove, contentDescription = "Diminuisci")
                     }
                     Text(
-                        text = "Qtà: ${medicine.quantity}",
+                        text = "${medicine.quantity}",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyMedium
                     )
                     IconButton(
                         onClick = { onQuantityChange(1) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "Aumenta")
                     }
@@ -474,17 +483,19 @@ fun MedicineCard(
 
                 // Dosage Reminder Quick Button (Add / Edit)
                 val hasActiveReminder = medicine.dosageSchedule?.isActive == true
-                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
                     Icon(
                         imageVector = if (hasActiveReminder) Icons.Default.NotificationsActive else Icons.Default.AlarmAdd,
-                        contentDescription = if (hasActiveReminder) "Modifica promemoria assunzione" else "Aggiungi promemoria assunzione",
+                        contentDescription = stringResource(
+                            if (hasActiveReminder) R.string.detail_reminder_edit else R.string.detail_reminder_add
+                        ),
                         tint = if (hasActiveReminder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
                 // Delete Button
-                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "Elimina", tint = MaterialTheme.colorScheme.error)
+                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.DeleteOutline, contentDescription = stringResource(R.string.action_delete), tint = MaterialTheme.colorScheme.error)
                 }
             }
         }

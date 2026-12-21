@@ -47,7 +47,7 @@ fun DosageScreen(
     }
 
     val todayFormatted = state.currentDate.format(
-        DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ITALIAN)
+        DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.getDefault())
     ).replaceFirstChar { it.uppercase() }
 
     Scaffold(

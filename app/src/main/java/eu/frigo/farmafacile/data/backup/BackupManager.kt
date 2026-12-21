@@ -123,6 +123,6 @@ class BackupManager @Inject constructor(
 
     companion object {
         const val MAX_BACKUP_BYTES = 50L * 1024L * 1024L
-        const val DEFAULT_BACKUP_FILENAME = "farmafacile_backup.json"
+        const val DEFAULT_BACKUP_FILENAME = "farmafacile_backup.ffb"
     }
 }

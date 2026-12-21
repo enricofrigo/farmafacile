@@ -1,6 +1,7 @@
 package eu.frigo.farmafacile.presentation.screens.settings
 
 import eu.frigo.farmafacile.data.backup.BackupManager
+import eu.frigo.farmafacile.domain.model.ThemeMode
 import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
@@ -57,6 +58,8 @@ class SettingsViewModelOptInTest {
         every { deviceRepo.getDevicesTotalCount() } returns flowOf(0)
         every { settingsRepo.getExpiryReminderDays() } returns flowOf(30)
         every { settingsRepo.isCatalogAutoSyncEnabled() } returns autoSyncFlow
+        every { settingsRepo.getThemeMode() } returns flowOf(ThemeMode.SYSTEM)
+        every { settingsRepo.isDynamicColorEnabled() } returns flowOf(true)
     }
 
     @After
