@@ -33,6 +33,8 @@ data class ListWithStats(
 
 data class ListsUiState(
     val lists: List<ListWithStats> = emptyList(),
+    val defaultListId: String? = null,
+    val autoOpenListId: String? = null,
     val isCatalogNeverDownloaded: Boolean = false,
     val isCatalogBannerDismissed: Boolean = false,
     val isCatalogOutdated: Boolean = false,
@@ -56,6 +58,7 @@ class ListsViewModel @Inject constructor(
     private val reminderScheduler: ReminderScheduler
 ) : ViewModel() {
 
+    private var hasHandledInitialAutoOpen = false
     private val _uiState = MutableStateFlow(ListsUiState())
     val uiState: StateFlow<ListsUiState> = combine(
         _uiState,
@@ -65,7 +68,8 @@ class ListsViewModel @Inject constructor(
         medicalDeviceRepository.getDevicesTotalCount(),
         aifaCatalogRepository.getCatalogLastUpdatedTimestamp(),
         medicalDeviceRepository.getDevicesLastUpdatedTimestamp(),
-        settingsRepository.isCatalogBannerDismissed()
+        settingsRepository.isCatalogBannerDismissed(),
+        settingsRepository.getDefaultListId()
     ) { params ->
         val state = params[0] as ListsUiState
         @Suppress("UNCHECKED_CAST")
@@ -77,6 +81,7 @@ class ListsViewModel @Inject constructor(
         val aifaLastUpdated = params[5] as? Long
         val devicesLastUpdated = params[6] as? Long
         val bannerDismissed = params[7] as Boolean
+        val defaultListId = params[8] as? String
 
         val listsWithStats = lists.map { list ->
             val listMeds = medicines.filter { it.listId == list.id }
@@ -100,8 +105,27 @@ class ListsViewModel @Inject constructor(
         val aifaOutdated = aifaLastUpdated != null && (now - aifaLastUpdated > outdatedThresholdMs)
         val devicesOutdated = devicesLastUpdated != null && (now - devicesLastUpdated > outdatedThresholdMs)
 
+        // Emit one-shot auto-open only once per app launch when the configured default list exists
+        if (!hasHandledInitialAutoOpen &&
+            !defaultListId.isNullOrBlank() &&
+            lists.any { it.id == defaultListId }
+        ) {
+            hasHandledInitialAutoOpen = true
+            _uiState.update { it.copy(autoOpenListId = defaultListId) }
+        }
+
+        val effectiveAutoOpen = if (state.autoOpenListId != null) {
+            state.autoOpenListId
+        } else if (hasHandledInitialAutoOpen) {
+            _uiState.value.autoOpenListId
+        } else {
+            null
+        }
+
         state.copy(
             lists = listsWithStats,
+            defaultListId = defaultListId,
+            autoOpenListId = effectiveAutoOpen,
             catalogTotalCount = catalogCount,
             devicesTotalCount = devicesCount,
             isCatalogNeverDownloaded = neverDownloaded,
@@ -118,6 +142,18 @@ class ListsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.setCatalogBannerDismissed(true)
         }
+    }
+
+    fun toggleDefaultList(listId: String) {
+        viewModelScope.launch {
+            val currentDefault = settingsRepository.getDefaultListId().first()
+            val newDefault = if (currentDefault == listId) null else listId
+            settingsRepository.setDefaultListId(newDefault)
+        }
+    }
+
+    fun consumeAutoOpenList() {
+        _uiState.update { it.copy(autoOpenListId = null) }
     }
 
     private fun ensureDefaultListOnce() {
@@ -172,6 +208,10 @@ class ListsViewModel @Inject constructor(
         val target = _uiState.value.listPendingDeletion ?: return
         _uiState.update { it.copy(listPendingDeletion = null) }
         viewModelScope.launch {
+            val currentDefault = settingsRepository.getDefaultListId().first()
+            if (currentDefault == target.id) {
+                settingsRepository.setDefaultListId(null)
+            }
             listRepository.deleteList(target.id)
             reminderScheduler.reconcileAll()
         }

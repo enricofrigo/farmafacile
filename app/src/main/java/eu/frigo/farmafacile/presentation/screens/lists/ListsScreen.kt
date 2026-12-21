@@ -30,6 +30,12 @@ fun ListsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
+    LaunchedEffect(state.autoOpenListId) {
+        val targetId = state.autoOpenListId ?: return@LaunchedEffect
+        viewModel.consumeAutoOpenList()
+        onListSelected(targetId)
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -264,7 +270,9 @@ fun ListsScreen(
                     items(state.lists, key = { it.list.id }) { item ->
                         ListCard(
                             item = item,
+                            isDefault = item.list.id == state.defaultListId,
                             onClick = { onListSelected(item.list.id) },
+                            onToggleDefault = { viewModel.toggleDefaultList(item.list.id) },
                             onDelete = { viewModel.requestDeleteList(item.list) }
                         )
                     }
@@ -335,7 +343,9 @@ fun ListsScreen(
 @Composable
 fun ListCard(
     item: ListWithStats,
+    isDefault: Boolean = false,
     onClick: () -> Unit,
+    onToggleDefault: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     Card(
@@ -359,11 +369,30 @@ fun ListCard(
             )
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.list.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = item.list.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (isDefault) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "Predefinita",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 item.list.description?.let {
                     Text(
                         text = it,
@@ -395,6 +424,13 @@ fun ListCard(
                         )
                     }
                 }
+            }
+            IconButton(onClick = onToggleDefault) {
+                Icon(
+                    imageVector = if (isDefault) Icons.Default.Star else Icons.Default.StarOutline,
+                    contentDescription = if (isDefault) "Rimuovi come lista predefinita" else "Imposta come lista predefinita",
+                    tint = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Default.DeleteOutline, contentDescription = "Elimina lista", tint = MaterialTheme.colorScheme.error)
