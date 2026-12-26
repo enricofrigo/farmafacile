@@ -5,6 +5,7 @@ import eu.frigo.farmafacile.domain.model.DosageSchedule
 import eu.frigo.farmafacile.domain.model.MedicineList
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.MedicineListRepository
+import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import io.mockk.coEvery
@@ -22,16 +23,27 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ListDetailViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
+    private val fixedClock: Clock = Clock.fixed(
+        Instant.parse("2026-12-20T09:00:00Z"),
+        ZoneOffset.UTC
+    )
     private lateinit var listRepository: MedicineListRepository
     private lateinit var userMedicineRepository: UserMedicineRepository
+    private lateinit var settingsRepository: SettingsRepository
     private lateinit var reminderScheduler: ReminderScheduler
     private lateinit var viewModel: ListDetailViewModel
 
@@ -50,16 +62,21 @@ class ListDetailViewModelTest {
         Dispatchers.setMain(testDispatcher)
         listRepository = mockk(relaxed = true)
         userMedicineRepository = mockk(relaxed = true)
+        settingsRepository = mockk(relaxed = true)
         reminderScheduler = mockk(relaxed = true)
 
         coEvery { listRepository.getListById("list-1") } returns MedicineList(id = "list-1", name = "Casa")
         every { userMedicineRepository.getMedicinesByList("list-1") } returns flowOf(listOf(sampleMedicine))
+        every { settingsRepository.isPaoRecalculationEnabled() } returns flowOf(true)
+        every { settingsRepository.getDefaultPaoDays() } returns flowOf(45)
 
         viewModel = ListDetailViewModel(
             savedStateHandle = SavedStateHandle(mapOf("listId" to "list-1")),
             listRepository = listRepository,
             userMedicineRepository = userMedicineRepository,
-            reminderScheduler = reminderScheduler
+            settingsRepository = settingsRepository,
+            reminderScheduler = reminderScheduler,
+            clock = fixedClock
         )
     }
 
@@ -136,4 +153,43 @@ class ListDetailViewModelTest {
         assert(!res.url.contains("&B"))
         assert(!res.url.contains("#1"))
     }
+
+    @Test
+    fun `openSingleBoxToday splits quantity greater than 1 keeping closed copy intact and moving dosage to opened copy`() =
+        runTest(testDispatcher) {
+            val twoBoxes = sampleMedicine.copy(
+                id = "med-2",
+                quantity = 2,
+                expiryDate = LocalDate.of(2028, 6, 30),
+                serialNumber = "SN-ORIG"
+            )
+            val closedSlot = slot<UserMedicine>()
+            val openedSlot = slot<UserMedicine>()
+            coEvery {
+                userMedicineRepository.splitAndOpenMedicine(capture(closedSlot), capture(openedSlot))
+            } returns Unit
+
+            viewModel.openSingleBoxToday(twoBoxes)
+            advanceUntilIdle()
+
+            val closed = closedSlot.captured
+            val opened = openedSlot.captured
+
+            assertEquals("med-2", closed.id)
+            assertEquals(1, closed.quantity)
+            assertNull(closed.openedDate)
+            assertNull(closed.paoDays)
+            assertEquals("SN-ORIG", closed.serialNumber)
+            assertNull(closed.dosageSchedule)
+
+            assertNotEquals("med-2", opened.id)
+            assertEquals(1, opened.quantity)
+            assertEquals(LocalDate.of(2026, 12, 20), opened.openedDate)
+            assertEquals(45, opened.paoDays)
+            assertNull(opened.serialNumber)
+            assertNotNull(opened.dosageSchedule)
+
+            coVerify(exactly = 1) { reminderScheduler.syncMedicineReminders(closed.id) }
+            coVerify(exactly = 1) { reminderScheduler.syncMedicineReminders(opened.id) }
+        }
 }

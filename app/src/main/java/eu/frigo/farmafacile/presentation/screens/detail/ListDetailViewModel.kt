@@ -11,18 +11,22 @@ import eu.frigo.farmafacile.core.utils.ExpiryUrgencyLevel
 import eu.frigo.farmafacile.domain.model.MedicineList
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.MedicineListRepository
+import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Clock
 import java.time.LocalDate
+import java.util.UUID
 import javax.inject.Inject
 
 enum class FilterUrgency {
@@ -57,6 +61,9 @@ data class ListDetailUiState(
     val searchQuery: String = "",
     val activeFilter: FilterUrgency = FilterUrgency.ALL,
     val isLoading: Boolean = false,
+    val paoRecalculationEnabled: Boolean = true,
+    val defaultPaoDays: Int = SettingsRepository.DEFAULT_PAO_DAYS,
+    val pendingOpenMedicine: UserMedicine? = null,
     val recentlyDeletedMedicine: UserMedicine? = null,
     val errorMessage: String? = null
 )
@@ -66,7 +73,9 @@ class ListDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val listRepository: MedicineListRepository,
     private val userMedicineRepository: UserMedicineRepository,
-    private val reminderScheduler: ReminderScheduler
+    private val settingsRepository: SettingsRepository,
+    private val reminderScheduler: ReminderScheduler,
+    private val clock: Clock
 ) : ViewModel() {
 
     val listId: String = checkNotNull(savedStateHandle["listId"])
@@ -74,6 +83,7 @@ class ListDetailViewModel @Inject constructor(
     private val _currentList = MutableStateFlow<MedicineList?>(null)
     private val _searchQuery = MutableStateFlow("")
     private val _activeFilter = MutableStateFlow(FilterUrgency.ALL)
+    private val _pendingOpenMedicine = MutableStateFlow<UserMedicine?>(null)
     private val _recentlyDeletedMedicine = MutableStateFlow<UserMedicine?>(null)
     private val _errorMessage = MutableStateFlow<String?>(null)
 
@@ -83,7 +93,10 @@ class ListDetailViewModel @Inject constructor(
         _searchQuery,
         _activeFilter,
         _recentlyDeletedMedicine,
-        _errorMessage
+        _errorMessage,
+        settingsRepository.isPaoRecalculationEnabled(),
+        settingsRepository.getDefaultPaoDays(),
+        _pendingOpenMedicine
     ) { params ->
         val currentList = params[0] as? MedicineList
         @Suppress("UNCHECKED_CAST")
@@ -92,12 +105,18 @@ class ListDetailViewModel @Inject constructor(
         val filter = params[3] as FilterUrgency
         val recentlyDeleted = params[4] as? UserMedicine
         val error = params[5] as? String
+        val paoEnabled = params[6] as Boolean
+        val defaultPaoDays = params[7] as Int
+        val pendingOpen = params[8] as? UserMedicine
+        val today = LocalDate.now(clock)
 
         val items = medicines.map { med ->
             val effective = EffectiveExpiryCalculator.calculate(
                 packageExpiryDate = med.expiryDate,
                 openedDate = med.openedDate,
-                paoDays = med.paoDays
+                paoDays = med.paoDays,
+                referenceDate = today,
+                recalculateOnOpen = paoEnabled
             )
             MedicineItemUi(
                 medicine = med,
@@ -131,6 +150,9 @@ class ListDetailViewModel @Inject constructor(
             filteredMedicines = filtered,
             searchQuery = query,
             activeFilter = filter,
+            paoRecalculationEnabled = paoEnabled,
+            defaultPaoDays = defaultPaoDays,
+            pendingOpenMedicine = pendingOpen,
             recentlyDeletedMedicine = recentlyDeleted,
             errorMessage = error
         )
@@ -175,13 +197,64 @@ class ListDetailViewModel @Inject constructor(
         _recentlyDeletedMedicine.value = null
     }
 
-    fun markOpenedToday(medicine: UserMedicine, defaultPaoDays: Int = 30) {
+    fun markOpenedToday(medicine: UserMedicine) {
+        if (medicine.quantity > 1) {
+            _pendingOpenMedicine.value = medicine
+        } else {
+            markAllOpenedToday(medicine)
+        }
+    }
+
+    fun dismissOpenDialog() {
+        _pendingOpenMedicine.value = null
+    }
+
+    fun openSingleBoxToday(medicine: UserMedicine) {
+        _pendingOpenMedicine.value = null
+        if (medicine.quantity <= 1) {
+            markAllOpenedToday(medicine)
+            return
+        }
         viewModelScope.launch {
+            val paoEnabled = settingsRepository.isPaoRecalculationEnabled().first()
+            val defaultPaoDays = settingsRepository.getDefaultPaoDays().first()
+            val nowMillis = clock.millis()
+            val today = LocalDate.now(clock)
+
+            val originalClosed = medicine.copy(
+                quantity = medicine.quantity - 1,
+                openedDate = null,
+                paoDays = null,
+                // Move active dosage schedule to the opened box to avoid duplicate alarms
+                dosageSchedule = null,
+                updatedAt = nowMillis
+            )
+            val openedBox = medicine.copy(
+                id = UUID.randomUUID().toString(),
+                quantity = 1,
+                openedDate = today,
+                paoDays = if (paoEnabled) (medicine.paoDays ?: defaultPaoDays) else medicine.paoDays,
+                // Keep GS1 AI (21) serial number on the original box to avoid false duplicate warnings
+                serialNumber = null,
+                createdAt = nowMillis,
+                updatedAt = nowMillis
+            )
+            userMedicineRepository.splitAndOpenMedicine(originalClosed, openedBox)
+            reminderScheduler.syncMedicineReminders(originalClosed.id)
+            reminderScheduler.syncMedicineReminders(openedBox.id)
+        }
+    }
+
+    fun markAllOpenedToday(medicine: UserMedicine) {
+        _pendingOpenMedicine.value = null
+        viewModelScope.launch {
+            val paoEnabled = settingsRepository.isPaoRecalculationEnabled().first()
+            val defaultPaoDays = settingsRepository.getDefaultPaoDays().first()
             userMedicineRepository.insertOrUpdateMedicine(
                 medicine.copy(
-                    openedDate = LocalDate.now(),
-                    paoDays = medicine.paoDays ?: defaultPaoDays,
-                    updatedAt = System.currentTimeMillis()
+                    openedDate = LocalDate.now(clock),
+                    paoDays = if (paoEnabled) (medicine.paoDays ?: defaultPaoDays) else medicine.paoDays,
+                    updatedAt = clock.millis()
                 )
             )
             reminderScheduler.syncMedicineReminders(medicine.id)
@@ -195,7 +268,7 @@ class ListDetailViewModel @Inject constructor(
             userMedicineRepository.insertOrUpdateMedicine(
                 medicine.copy(
                     quantity = newQty,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = clock.millis()
                 )
             )
             reminderScheduler.syncMedicineReminders(medicine.id)

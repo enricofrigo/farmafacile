@@ -46,6 +46,8 @@ class SettingsRepositoryImpl @Inject constructor(
         private val KEY_DEFAULT_LIST_ID = stringPreferencesKey("key_default_list_id")
         private val KEY_THEME_MODE = stringPreferencesKey("key_theme_mode")
         private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("key_dynamic_color")
+        private val KEY_PAO_RECALCULATION_ENABLED = booleanPreferencesKey("key_pao_recalculation_enabled")
+        private val KEY_DEFAULT_PAO_DAYS = intPreferencesKey("key_default_pao_days")
     }
 
     override fun getExpiryReminderDays(): Flow<Int> = dataStore.data
@@ -136,6 +138,34 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setDynamicColorEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_DYNAMIC_COLOR] = enabled
+        }
+    }
+
+    override fun isPaoRecalculationEnabled(): Flow<Boolean> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs -> prefs[KEY_PAO_RECALCULATION_ENABLED] ?: true }
+
+    override suspend fun setPaoRecalculationEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_PAO_RECALCULATION_ENABLED] = enabled
+        }
+    }
+
+    override fun getDefaultPaoDays(): Flow<Int> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs ->
+            val stored = prefs[KEY_DEFAULT_PAO_DAYS]
+            if (stored != null && stored > 0) stored else SettingsRepository.DEFAULT_PAO_DAYS
+        }
+
+    override suspend fun setDefaultPaoDays(days: Int) {
+        val sanitized = days.coerceAtLeast(1)
+        dataStore.edit { prefs ->
+            prefs[KEY_DEFAULT_PAO_DAYS] = sanitized
         }
     }
 }

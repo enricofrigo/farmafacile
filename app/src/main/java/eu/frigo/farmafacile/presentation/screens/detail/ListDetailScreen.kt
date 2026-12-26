@@ -192,6 +192,7 @@ fun ListDetailScreen(
                     items(state.filteredMedicines, key = { it.medicine.id }) { item ->
                         MedicineCard(
                             item = item,
+                            paoRecalculationEnabled = state.paoRecalculationEnabled,
                             onEdit = { onNavigateToEdit(viewModel.listId, item.medicine.id) },
                             onDelete = { viewModel.deleteMedicine(item.medicine) },
                             onQuantityChange = { delta -> viewModel.updateQuantity(item.medicine, delta) },
@@ -240,6 +241,29 @@ fun ListDetailScreen(
         }
     }
 
+    state.pendingOpenMedicine?.let { target ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissOpenDialog() },
+            title = { Text(stringResource(R.string.pao_split_dialog_title, target.quantity)) },
+            text = { Text(stringResource(R.string.pao_split_dialog_body, target.quantity)) },
+            confirmButton = {
+                Button(onClick = { viewModel.openSingleBoxToday(target) }) {
+                    Text(stringResource(R.string.pao_split_open_one))
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { viewModel.markAllOpenedToday(target) }) {
+                        Text(stringResource(R.string.pao_split_open_all, target.quantity))
+                    }
+                    TextButton(onClick = { viewModel.dismissOpenDialog() }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            }
+        )
+    }
+
     pendingExternalSearch?.let { confirmation ->
         AlertDialog(
             onDismissRequest = { pendingExternalSearch = null },
@@ -274,6 +298,7 @@ fun ListDetailScreen(
 @Composable
 fun MedicineCard(
     item: MedicineItemUi,
+    paoRecalculationEnabled: Boolean = true,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onQuantityChange: (Int) -> Unit,
@@ -410,7 +435,14 @@ fun MedicineCard(
                 ) {
                     Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Segna aperto oggi (PAO)", style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        text = if (paoRecalculationEnabled) {
+                            stringResource(R.string.pao_mark_opened_today_pao)
+                        } else {
+                            stringResource(R.string.pao_mark_opened_today_short)
+                        },
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
 

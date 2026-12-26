@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -60,6 +61,8 @@ class SettingsViewModelOptInTest {
         every { settingsRepo.isCatalogAutoSyncEnabled() } returns autoSyncFlow
         every { settingsRepo.getThemeMode() } returns flowOf(ThemeMode.SYSTEM)
         every { settingsRepo.isDynamicColorEnabled() } returns flowOf(true)
+        every { settingsRepo.isPaoRecalculationEnabled() } returns flowOf(true)
+        every { settingsRepo.getDefaultPaoDays() } returns flowOf(30)
     }
 
     @After
@@ -105,6 +108,26 @@ class SettingsViewModelOptInTest {
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.isCatalogOutdated)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `PAO recalculation defaults to true and toggling reconciles reminders`() = runTest {
+        val viewModel = SettingsViewModel(aifaRepo, deviceRepo, settingsRepo, reminderScheduler, catalogSyncScheduler, backupManager)
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.paoRecalculationEnabled)
+        assertEquals(30, viewModel.uiState.value.defaultPaoDays)
+
+        viewModel.setPaoRecalculationEnabled(false)
+        advanceUntilIdle()
+        coVerify { settingsRepo.setPaoRecalculationEnabled(false) }
+        coVerify(exactly = 1) { reminderScheduler.reconcileAll() }
+
+        viewModel.setDefaultPaoDays(60)
+        advanceUntilIdle()
+        coVerify { settingsRepo.setDefaultPaoDays(60) }
         collectJob.cancel()
     }
 }

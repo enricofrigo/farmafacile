@@ -68,7 +68,8 @@ class ListsViewModel @Inject constructor(
         aifaCatalogRepository.getCatalogLastUpdatedTimestamp(),
         medicalDeviceRepository.getDevicesLastUpdatedTimestamp(),
         settingsRepository.isCatalogBannerDismissed(),
-        settingsRepository.getDefaultListId()
+        settingsRepository.getDefaultListId(),
+        settingsRepository.isPaoRecalculationEnabled()
     ) { params ->
         val state = params[0] as ListsUiState
         @Suppress("UNCHECKED_CAST")
@@ -81,14 +82,25 @@ class ListsViewModel @Inject constructor(
         val devicesLastUpdated = params[6] as? Long
         val bannerDismissed = params[7] as Boolean
         val defaultListId = params[8] as? String
+        val paoRecalculationEnabled = params[9] as Boolean
 
         val listsWithStats = lists.map { list ->
             val listMeds = medicines.filter { it.listId == list.id }
             val expired = listMeds.count {
-                EffectiveExpiryCalculator.calculate(it.expiryDate, it.openedDate, it.paoDays).status.level == ExpiryUrgencyLevel.EXPIRED
+                EffectiveExpiryCalculator.calculate(
+                    packageExpiryDate = it.expiryDate,
+                    openedDate = it.openedDate,
+                    paoDays = it.paoDays,
+                    recalculateOnOpen = paoRecalculationEnabled
+                ).status.level == ExpiryUrgencyLevel.EXPIRED
             }
             val critical = listMeds.count {
-                EffectiveExpiryCalculator.calculate(it.expiryDate, it.openedDate, it.paoDays).status.level == ExpiryUrgencyLevel.CRITICAL
+                EffectiveExpiryCalculator.calculate(
+                    packageExpiryDate = it.expiryDate,
+                    openedDate = it.openedDate,
+                    paoDays = it.paoDays,
+                    recalculateOnOpen = paoRecalculationEnabled
+                ).status.level == ExpiryUrgencyLevel.CRITICAL
             }
             ListWithStats(
                 list = list,

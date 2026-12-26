@@ -19,4 +19,12 @@ interface SettingsRepository {
     suspend fun setThemeMode(mode: ThemeMode) = Unit
     fun isDynamicColorEnabled(): Flow<Boolean> = flowOf(true)
     suspend fun setDynamicColorEnabled(enabled: Boolean) = Unit
+    fun isPaoRecalculationEnabled(): Flow<Boolean> = flowOf(true)
+    suspend fun setPaoRecalculationEnabled(enabled: Boolean) = Unit
+    fun getDefaultPaoDays(): Flow<Int> = flowOf(DEFAULT_PAO_DAYS)
+    suspend fun setDefaultPaoDays(days: Int) = Unit
+
+    companion object {
+        const val DEFAULT_PAO_DAYS = 30
+    }
 }

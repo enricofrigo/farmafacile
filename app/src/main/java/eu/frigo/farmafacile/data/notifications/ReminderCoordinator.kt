@@ -42,13 +42,19 @@ class ReminderCoordinator @Inject constructor(
         val activeMedicines = userMedicineRepository.getAllActiveMedicines().first()
         val listsById = medicineListRepository.getAllLists().first().associateBy { it.id }
         val configuredLeadDays = settingsRepository.getExpiryReminderDays().first()
+        val paoRecalculationEnabled = settingsRepository.isPaoRecalculationEnabled().first()
         val thresholds = AlarmKeySpec.expiryThresholdsFor(configuredLeadDays)
 
         val desiredUris = mutableSetOf<String>()
         for (medicine in activeMedicines) {
             if (!medicine.isDeleted && medicine.quantity > 0) {
                 val listName = listsById[medicine.listId]?.name ?: "Lista"
-                desiredUris += scheduleForActiveMedicine(medicine, listName, thresholds)
+                desiredUris += scheduleForActiveMedicine(
+                    medicine = medicine,
+                    listName = listName,
+                    expiryThresholds = thresholds,
+                    paoRecalculationEnabled = paoRecalculationEnabled
+                )
             }
         }
 
@@ -70,8 +76,14 @@ class ReminderCoordinator @Inject constructor(
         val desiredForMed = if (medicine != null && !medicine.isDeleted && medicine.quantity > 0) {
             val listName = medicineListRepository.getListById(medicine.listId)?.name ?: "Lista"
             val configuredLeadDays = settingsRepository.getExpiryReminderDays().first()
+            val paoRecalculationEnabled = settingsRepository.isPaoRecalculationEnabled().first()
             val thresholds = AlarmKeySpec.expiryThresholdsFor(configuredLeadDays)
-            scheduleForActiveMedicine(medicine, listName, thresholds)
+            scheduleForActiveMedicine(
+                medicine = medicine,
+                listName = listName,
+                expiryThresholds = thresholds,
+                paoRecalculationEnabled = paoRecalculationEnabled
+            )
         } else {
             emptySet()
         }
@@ -102,7 +114,8 @@ class ReminderCoordinator @Inject constructor(
     private suspend fun scheduleForActiveMedicine(
         medicine: UserMedicine,
         listName: String,
-        expiryThresholds: List<Int>
+        expiryThresholds: List<Int>,
+        paoRecalculationEnabled: Boolean
     ): Set<String> {
         val scheduled = mutableSetOf<String>()
         val nowMillis = clock.millis()
@@ -114,7 +127,8 @@ class ReminderCoordinator @Inject constructor(
             packageExpiryDate = medicine.expiryDate,
             openedDate = medicine.openedDate,
             paoDays = medicine.paoDays,
-            referenceDate = today
+            referenceDate = today,
+            recalculateOnOpen = paoRecalculationEnabled
         ).effectiveExpiryDate
         if (expiry != null) {
             for (daysBefore in expiryThresholds) {

@@ -38,6 +38,9 @@ data class SettingsUiState(
     val dynamicColorEnabled: Boolean = true,
     // Notifications
     val expiryReminderDays: Int = 30,
+    // PAO (Period After Opening)
+    val paoRecalculationEnabled: Boolean = true,
+    val defaultPaoDays: Int = SettingsRepository.DEFAULT_PAO_DAYS,
     // Local JSON Backup & Restore
     val isBackupInProgress: Boolean = false,
     val message: String? = null,
@@ -71,6 +74,8 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.isCatalogAutoSyncEnabled(),
         settingsRepository.getThemeMode(),
         settingsRepository.isDynamicColorEnabled(),
+        settingsRepository.isPaoRecalculationEnabled(),
+        settingsRepository.getDefaultPaoDays(),
         _isSyncing,
         _aifaProgress,
         _isSyncingDevices,
@@ -87,13 +92,15 @@ class SettingsViewModel @Inject constructor(
         val autoSyncEnabled = params[5] as Boolean
         val themeMode = params[6] as ThemeMode
         val dynamicColor = params[7] as Boolean
-        val syncing = params[8] as Boolean
-        val aifaProg = params[9] as? SyncProgress
-        val syncingDev = params[10] as Boolean
-        val devProg = params[11] as? SyncProgress
-        val backupInProgress = params[12] as Boolean
-        val msg = params[13] as? String
-        val error = params[14] as? String
+        val paoEnabled = params[8] as Boolean
+        val defaultPaoDays = params[9] as Int
+        val syncing = params[10] as Boolean
+        val aifaProg = params[11] as? SyncProgress
+        val syncingDev = params[12] as Boolean
+        val devProg = params[13] as? SyncProgress
+        val backupInProgress = params[14] as Boolean
+        val msg = params[15] as? String
+        val error = params[16] as? String
 
         val isOutdated = lastUpdated != null && (System.currentTimeMillis() - lastUpdated > 45L * 24 * 60 * 60 * 1000)
 
@@ -111,6 +118,8 @@ class SettingsViewModel @Inject constructor(
             themeMode = themeMode,
             dynamicColorEnabled = dynamicColor,
             expiryReminderDays = expiryDays,
+            paoRecalculationEnabled = paoEnabled,
+            defaultPaoDays = defaultPaoDays,
             isBackupInProgress = backupInProgress,
             message = msg,
             errorMessage = error
@@ -186,6 +195,20 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.setExpiryReminderDays(days)
             reminderScheduler.reconcileAll()
+        }
+    }
+
+    fun setPaoRecalculationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setPaoRecalculationEnabled(enabled)
+            reminderScheduler.reconcileAll()
+        }
+    }
+
+    fun setDefaultPaoDays(days: Int) {
+        if (days <= 0) return
+        viewModelScope.launch {
+            settingsRepository.setDefaultPaoDays(days)
         }
     }
 

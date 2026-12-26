@@ -22,7 +22,8 @@ object EffectiveExpiryCalculator {
         packageExpiryDate: LocalDate?,
         openedDate: LocalDate?,
         paoDays: Int?,
-        referenceDate: LocalDate = LocalDate.now()
+        referenceDate: LocalDate = LocalDate.now(),
+        recalculateOnOpen: Boolean = true
     ): EffectiveExpiryResult {
         val validPaoDays = paoDays?.takeIf { it > 0 }
         val paoExpiryDate = if (openedDate != null && validPaoDays != null) {
@@ -31,17 +32,21 @@ object EffectiveExpiryCalculator {
             null
         }
 
-        val (effectiveDate, isPaoDriven) = when {
-            packageExpiryDate != null && paoExpiryDate != null -> {
-                if (paoExpiryDate.isBefore(packageExpiryDate)) {
-                    paoExpiryDate to true
-                } else {
-                    packageExpiryDate to false
+        val (effectiveDate, isPaoDriven) = if (!recalculateOnOpen) {
+            packageExpiryDate to false
+        } else {
+            when {
+                packageExpiryDate != null && paoExpiryDate != null -> {
+                    if (paoExpiryDate.isBefore(packageExpiryDate)) {
+                        paoExpiryDate to true
+                    } else {
+                        packageExpiryDate to false
+                    }
                 }
+                paoExpiryDate != null -> paoExpiryDate to true
+                packageExpiryDate != null -> packageExpiryDate to false
+                else -> null to false
             }
-            paoExpiryDate != null -> paoExpiryDate to true
-            packageExpiryDate != null -> packageExpiryDate to false
-            else -> null to false
         }
 
         return EffectiveExpiryResult(

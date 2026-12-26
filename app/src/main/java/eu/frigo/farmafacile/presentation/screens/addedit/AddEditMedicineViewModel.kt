@@ -8,11 +8,13 @@ import eu.frigo.farmafacile.domain.model.DosageSchedule
 import eu.frigo.farmafacile.domain.model.DosageScheduleMode
 import eu.frigo.farmafacile.domain.model.IntervalAnchorMode
 import eu.frigo.farmafacile.domain.model.UserMedicine
+import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
@@ -28,8 +30,12 @@ data class AddEditUiState(
     val activeIngredient: String = "",
     val aic: String = "",
     val expiryDate: LocalDate? = null,
+    val initialOpenedDate: LocalDate? = null,
     val openedDate: LocalDate? = null,
     val paoDays: Int? = null,
+    val paoRecalculationEnabled: Boolean = true,
+    val defaultPaoDays: Int = SettingsRepository.DEFAULT_PAO_DAYS,
+    val showSplitConfirmDialog: Boolean = false,
     val lotNumber: String = "",
     val serialNumber: String = "",
     val quantity: Int = 1,
@@ -57,6 +63,7 @@ data class AddEditUiState(
 class AddEditMedicineViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val userMedicineRepository: UserMedicineRepository,
+    private val settingsRepository: SettingsRepository,
     private val reminderScheduler: ReminderScheduler,
     private val clock: Clock
 ) : ViewModel() {
@@ -72,6 +79,7 @@ class AddEditMedicineViewModel @Inject constructor(
     val uiState: StateFlow<AddEditUiState> = _uiState.asStateFlow()
 
     init {
+        loadPaoSettings()
         if (!existingMedId.isNullOrBlank()) {
             loadExistingMedicine(existingMedId)
         } else {
@@ -81,6 +89,19 @@ class AddEditMedicineViewModel @Inject constructor(
                     expiryDate = initialExpiry?.let { raw -> runCatching { LocalDate.parse(raw) }.getOrNull() },
                     lotNumber = initialLot ?: "",
                     serialNumber = initialSerial ?: ""
+                )
+            }
+        }
+    }
+
+    private fun loadPaoSettings() {
+        viewModelScope.launch {
+            val enabled = settingsRepository.isPaoRecalculationEnabled().first()
+            val defaultDays = settingsRepository.getDefaultPaoDays().first()
+            _uiState.update {
+                it.copy(
+                    paoRecalculationEnabled = enabled,
+                    defaultPaoDays = defaultDays
                 )
             }
         }
@@ -98,6 +119,7 @@ class AddEditMedicineViewModel @Inject constructor(
                         activeIngredient = medicine.activeIngredient ?: "",
                         aic = medicine.aic ?: "",
                         expiryDate = medicine.expiryDate,
+                        initialOpenedDate = medicine.openedDate,
                         openedDate = medicine.openedDate,
                         paoDays = medicine.paoDays,
                         lotNumber = medicine.lotNumber ?: "",
@@ -132,10 +154,18 @@ class AddEditMedicineViewModel @Inject constructor(
     fun onOpenedDateChanged(date: LocalDate?) { _uiState.update { it.copy(openedDate = date) } }
     fun onPaoDaysChanged(days: Int?) { _uiState.update { it.copy(paoDays = days?.takeIf { d -> d > 0 }) } }
     fun markOpenedToday() {
-        _uiState.update { it.copy(openedDate = LocalDate.now(clock), paoDays = it.paoDays ?: 30) }
+        _uiState.update {
+            it.copy(
+                openedDate = LocalDate.now(clock),
+                paoDays = it.paoDays ?: if (it.paoRecalculationEnabled) it.defaultPaoDays else null
+            )
+        }
     }
     fun clearOpenedState() {
         _uiState.update { it.copy(openedDate = null, paoDays = null) }
+    }
+    fun dismissSplitDialog() {
+        _uiState.update { it.copy(showSplitConfirmDialog = false) }
     }
     fun clearAnotherBoxMessage() { _uiState.update { it.copy(anotherBoxSavedMessage = null) } }
     fun onLotChanged(value: String) { _uiState.update { it.copy(lotNumber = value) } }
@@ -177,11 +207,101 @@ class AddEditMedicineViewModel @Inject constructor(
     }
 
     fun save() {
+        val state = _uiState.value
+        if (state.name.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Il nome del farmaco è obbligatorio") }
+            return
+        }
+        val shouldPromptSplit = state.medicineId != null &&
+            state.initialOpenedDate == null &&
+            state.openedDate != null &&
+            state.quantity > 1
+        if (shouldPromptSplit) {
+            _uiState.update { it.copy(showSplitConfirmDialog = true) }
+            return
+        }
         persistMedicine(prepareAnotherBox = false)
+    }
+
+    fun confirmOpenAllAndSave() {
+        _uiState.update { it.copy(showSplitConfirmDialog = false) }
+        persistMedicine(prepareAnotherBox = false)
+    }
+
+    fun confirmSplitOpenSingleAndSave() {
+        val state = _uiState.value
+        _uiState.update { it.copy(showSplitConfirmDialog = false, isSaving = true) }
+        viewModelScope.launch {
+            val nowMillis = clock.millis()
+            val schedule = buildDosageSchedule(state, nowMillis)
+
+            val originalClosed = UserMedicine(
+                id = checkNotNull(state.medicineId),
+                listId = listId,
+                name = state.name.trim(),
+                activeIngredient = state.activeIngredient.trim().takeIf { it.isNotBlank() },
+                aic = state.aic.trim().takeIf { it.isNotBlank() },
+                expiryDate = state.expiryDate,
+                openedDate = null,
+                paoDays = null,
+                lotNumber = state.lotNumber.trim().takeIf { it.isNotBlank() },
+                serialNumber = state.serialNumber.trim().takeIf { it.isNotBlank() },
+                quantity = (state.quantity - 1).coerceAtLeast(1),
+                notes = state.notes.trim().takeIf { it.isNotBlank() },
+                leafletUrl = state.leafletUrl.trim().takeIf { it.isNotBlank() },
+                localLeafletPdfPath = state.localLeafletPdfPath,
+                // Move active dosage schedule to the opened box to avoid duplicate alarms
+                dosageSchedule = null,
+                isManualEntry = state.isManualEntry,
+                isDeleted = false,
+                createdAt = state.existingCreatedAt ?: nowMillis,
+                updatedAt = nowMillis
+            )
+
+            val openedBox = originalClosed.copy(
+                id = UUID.randomUUID().toString(),
+                openedDate = state.openedDate,
+                paoDays = state.paoDays,
+                // Keep GS1 AI (21) serial number on the original box to avoid false duplicate warnings
+                serialNumber = null,
+                quantity = 1,
+                dosageSchedule = schedule,
+                createdAt = nowMillis,
+                updatedAt = nowMillis
+            )
+
+            userMedicineRepository.splitAndOpenMedicine(originalClosed, openedBox)
+            reminderScheduler.syncMedicineReminders(originalClosed.id)
+            reminderScheduler.syncMedicineReminders(openedBox.id)
+
+            _uiState.update { it.copy(isSaving = false, saveSuccess = true) }
+        }
     }
 
     fun saveAndAddAnotherBox() {
         persistMedicine(prepareAnotherBox = true)
+    }
+
+    private fun buildDosageSchedule(state: AddEditUiState, nowMillis: Long): DosageSchedule? {
+        val hasValidDosage = state.isDosageActive && (
+            (state.dosageMode == DosageScheduleMode.TIMES_PER_DAY && state.dosageTimes.isNotEmpty()) ||
+                (state.dosageMode == DosageScheduleMode.EVERY_N_HOURS && state.intervalHours > 0)
+            )
+        return if (hasValidDosage) {
+            DosageSchedule(
+                times = if (state.dosageMode == DosageScheduleMode.TIMES_PER_DAY) state.dosageTimes else emptyList(),
+                instructions = state.dosageInstructions.takeIf { it.isNotBlank() },
+                isActive = true,
+                mode = state.dosageMode,
+                intervalHours = if (state.dosageMode == DosageScheduleMode.EVERY_N_HOURS) state.intervalHours else null,
+                intervalAnchorMode = state.intervalAnchorMode,
+                anchorStartEpochMillis = if (state.dosageMode == DosageScheduleMode.EVERY_N_HOURS) nowMillis else null,
+                daysOfWeekMask = state.daysOfWeekMask,
+                endDateIso = state.dosageEndDate?.toString(),
+                decrementQuantityOnTake = state.decrementQuantityOnTake,
+                personLabel = state.dosagePersonLabel.trim().takeIf { it.isNotBlank() }
+            )
+        } else null
     }
 
     private fun persistMedicine(prepareAnotherBox: Boolean) {
@@ -194,27 +314,8 @@ class AddEditMedicineViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
 
-            val hasValidDosage = state.isDosageActive && (
-                (state.dosageMode == DosageScheduleMode.TIMES_PER_DAY && state.dosageTimes.isNotEmpty()) ||
-                    (state.dosageMode == DosageScheduleMode.EVERY_N_HOURS && state.intervalHours > 0)
-                )
-            val schedule = if (hasValidDosage) {
-                DosageSchedule(
-                    times = if (state.dosageMode == DosageScheduleMode.TIMES_PER_DAY) state.dosageTimes else emptyList(),
-                    instructions = state.dosageInstructions.takeIf { it.isNotBlank() },
-                    isActive = true,
-                    mode = state.dosageMode,
-                    intervalHours = if (state.dosageMode == DosageScheduleMode.EVERY_N_HOURS) state.intervalHours else null,
-                    intervalAnchorMode = state.intervalAnchorMode,
-                    anchorStartEpochMillis = if (state.dosageMode == DosageScheduleMode.EVERY_N_HOURS) clock.millis() else null,
-                    daysOfWeekMask = state.daysOfWeekMask,
-                    endDateIso = state.dosageEndDate?.toString(),
-                    decrementQuantityOnTake = state.decrementQuantityOnTake,
-                    personLabel = state.dosagePersonLabel.trim().takeIf { it.isNotBlank() }
-                )
-            } else null
-
             val nowMillis = clock.millis()
+            val schedule = buildDosageSchedule(state, nowMillis)
             val medicine = UserMedicine(
                 id = state.medicineId ?: UUID.randomUUID().toString(),
                 listId = listId,

@@ -55,6 +55,7 @@ class ReminderCoordinatorTest {
         fakeStore = InMemoryAlarmStore()
 
         every { settingsRepository.getExpiryReminderDays() } returns flowOf(30)
+        every { settingsRepository.isPaoRecalculationEnabled() } returns flowOf(true)
         every { medicineListRepository.getAllLists() } returns flowOf(listOf(defaultList))
         coEvery { medicineListRepository.getListById("list-1") } returns defaultList
         coEvery { doseLogRepository.getLatestTakenTimestamp(any()) } returns null
@@ -186,6 +187,32 @@ class ReminderCoordinatorTest {
             AlarmKeySpec.expiryUri("med-pao", 15),
             AlarmKeySpec.expiryUri("med-pao", 7),
             AlarmKeySpec.expiryUri("med-pao", 0)
+        )
+        assertEquals(expected, fakeStore.getScheduledUris())
+    }
+
+    @Test
+    fun `reconcileAll uses package expiry when PAO recalculation is disabled`() = runTest {
+        every { settingsRepository.isPaoRecalculationEnabled() } returns flowOf(false)
+        // Package expires on 2026-12-31, opened with shorter PAO 2026-12-05
+        val med = sampleMedicine(
+            id = "med-pao-off",
+            expiryDate = LocalDate.of(2026, 12, 31),
+            dosageTimes = emptyList()
+        ).copy(
+            openedDate = LocalDate.of(2026, 11, 20),
+            paoDays = 15
+        )
+        every { userMedicineRepository.getAllActiveMedicines() } returns flowOf(listOf(med))
+
+        coordinator.reconcileAll()
+
+        // All 4 thresholds [30, 15, 7, 0] for package expiry 2026-12-31 are in the future from 2026-11-27
+        val expected = setOf(
+            AlarmKeySpec.expiryUri("med-pao-off", 30),
+            AlarmKeySpec.expiryUri("med-pao-off", 15),
+            AlarmKeySpec.expiryUri("med-pao-off", 7),
+            AlarmKeySpec.expiryUri("med-pao-off", 0)
         )
         assertEquals(expected, fakeStore.getScheduledUris())
     }

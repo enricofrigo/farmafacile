@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -18,9 +19,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.frigo.farmafacile.R
 import eu.frigo.farmafacile.core.utils.EffectiveExpiryCalculator
 import eu.frigo.farmafacile.data.local.LocalLeafletStorage
 import eu.frigo.farmafacile.domain.model.DosageSchedule
@@ -153,25 +157,33 @@ fun AddEditMedicineScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Validità dopo apertura (PAO)",
+                                text = stringResource(R.string.pao_section_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Utile per colliri, sciroppi, creme e antibiotici ricostituiti",
+                                text = stringResource(R.string.pao_section_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (state.openedDate == null) {
                             FilledTonalButton(onClick = { viewModel.markOpenedToday() }) {
-                                Text("Aperto oggi")
+                                Text(stringResource(R.string.pao_mark_opened_today))
                             }
                         } else {
                             TextButton(onClick = { viewModel.clearOpenedState() }) {
-                                Text("Rimuovi")
+                                Text(stringResource(R.string.pao_remove))
                             }
                         }
+                    }
+
+                    if (!state.paoRecalculationEnabled) {
+                        Text(
+                            text = stringResource(R.string.pao_disabled_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     if (state.openedDate != null) {
@@ -190,42 +202,73 @@ fun AddEditMedicineScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Aperto il: ${state.openedDate}",
+                                text = stringResource(R.string.pao_opened_on, state.openedDate.toString()),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             TextButton(onClick = { openedPicker.show() }) {
-                                Text("Cambia data")
+                                Text(stringResource(R.string.pao_change_date))
                             }
                         }
 
-                        Text("Durata dopo apertura:", style = MaterialTheme.typography.labelMedium)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(7 to "7 gg", 15 to "15 gg", 30 to "30 gg", 60 to "60 gg", 90 to "90 gg", 180 to "6 mesi").forEach { (days, label) ->
-                                FilterChip(
-                                    selected = state.paoDays == days,
-                                    onClick = { viewModel.onPaoDaysChanged(days) },
-                                    label = { Text(label) }
+                        if (state.paoRecalculationEnabled) {
+                            Text(stringResource(R.string.pao_duration_label), style = MaterialTheme.typography.labelMedium)
+                            val paoPresets = listOf(7, 15, 30, 60, 90, 180)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                paoPresets.forEach { days ->
+                                    val label = if (days == 180) {
+                                        stringResource(R.string.settings_pao_6_months)
+                                    } else {
+                                        stringResource(R.string.settings_pao_days_short, days)
+                                    }
+                                    FilterChip(
+                                        selected = state.paoDays == days,
+                                        onClick = { viewModel.onPaoDaysChanged(days) },
+                                        label = { Text(label) }
+                                    )
+                                }
+                            }
+
+                            var customPaoText by remember(state.paoDays) {
+                                mutableStateOf(
+                                    state.paoDays?.takeIf { it !in paoPresets }?.toString() ?: ""
                                 )
                             }
+                            OutlinedTextField(
+                                value = customPaoText,
+                                onValueChange = { value ->
+                                    if (value.all { it.isDigit() } && value.length <= 4) {
+                                        customPaoText = value
+                                        val parsed = value.toIntOrNull()
+                                        if (parsed != null && parsed > 0) {
+                                            viewModel.onPaoDaysChanged(parsed)
+                                        }
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.pao_custom_duration_label)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
 
                         val effective = EffectiveExpiryCalculator.calculate(
                             packageExpiryDate = state.expiryDate,
                             openedDate = state.openedDate,
-                            paoDays = state.paoDays
+                            paoDays = state.paoDays,
+                            recalculateOnOpen = state.paoRecalculationEnabled
                         )
                         effective.effectiveExpiryDate?.let { effDate ->
                             Text(
                                 text = if (effective.isPaoDriven)
-                                    "Scadenza effettiva (da PAO): $effDate"
+                                    stringResource(R.string.pao_effective_from_pao, effDate.toString())
                                 else
-                                    "Scadenza effettiva (confezione): $effDate",
+                                    stringResource(R.string.pao_effective_from_package, effDate.toString()),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
@@ -530,6 +573,30 @@ fun AddEditMedicineScreen(
                 Text("+ Salva e aggiungi altra confezione / lotto")
             }
         }
+    }
+
+    // Split Confirmation Dialog (quantity > 1 transitioning closed -> opened)
+    if (state.showSplitConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissSplitDialog() },
+            title = { Text(stringResource(R.string.pao_split_dialog_title, state.quantity)) },
+            text = { Text(stringResource(R.string.pao_split_dialog_body, state.quantity)) },
+            confirmButton = {
+                Button(onClick = { viewModel.confirmSplitOpenSingleAndSave() }) {
+                    Text(stringResource(R.string.pao_split_open_one))
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { viewModel.confirmOpenAllAndSave() }) {
+                        Text(stringResource(R.string.pao_split_open_all, state.quantity))
+                    }
+                    TextButton(onClick = { viewModel.dismissSplitDialog() }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            }
+        )
     }
 
     // Error Dialog

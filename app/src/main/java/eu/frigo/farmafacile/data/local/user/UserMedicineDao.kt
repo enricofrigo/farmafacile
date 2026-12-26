@@ -2,6 +2,7 @@ package eu.frigo.farmafacile.data.local.user
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -34,6 +35,12 @@ interface UserMedicineDao {
 
     @Upsert
     suspend fun insertOrUpdate(medicine: UserMedicineEntity)
+
+    @Transaction
+    suspend fun splitAndOpen(originalClosed: UserMedicineEntity, openedBox: UserMedicineEntity) {
+        insertOrUpdate(originalClosed)
+        insertOrUpdate(openedBox)
+    }
 
     @Upsert
     suspend fun insertOrUpdateBatch(medicines: List<UserMedicineEntity>)

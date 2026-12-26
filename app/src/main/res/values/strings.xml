@@ -68,6 +68,32 @@
     <string name="settings_exact_alarm_title">Exact alarms not allowed</string>
     <string name="settings_exact_alarm_desc">Without this permission, dose reminders may be delayed in battery-saving mode.</string>
     <string name="settings_allow_exact_alarm">Allow Exact Alarms</string>
+    <string name="settings_pao_recalc_title">Recalculate expiry after opening (PAO)</string>
+    <string name="settings_pao_recalc_desc">When enabled, opened packages use the earlier date between package expiry and opening date + PAO duration.</string>
+    <string name="settings_pao_default_label">Default PAO duration:</string>
+    <string name="settings_pao_custom_days">Custom (days)</string>
+    <string name="settings_pao_custom_apply">Apply</string>
+    <string name="settings_pao_days_short">%1$d d</string>
+    <string name="settings_pao_6_months">6 mo</string>
+
+    <!-- PAO (Add/Edit & Detail) -->
+    <string name="pao_section_title">Period after opening (PAO)</string>
+    <string name="pao_section_desc">Useful for eye drops, syrups, creams, and reconstituted antibiotics</string>
+    <string name="pao_mark_opened_today">Opened today</string>
+    <string name="pao_mark_opened_today_short">Mark opened today</string>
+    <string name="pao_mark_opened_today_pao">Mark opened today (PAO)</string>
+    <string name="pao_remove">Remove</string>
+    <string name="pao_opened_on">Opened on: %1$s</string>
+    <string name="pao_change_date">Change date</string>
+    <string name="pao_duration_label">Duration after opening:</string>
+    <string name="pao_custom_duration_label">Custom duration (days)</string>
+    <string name="pao_effective_from_pao">Effective expiry (from PAO): %1$s</string>
+    <string name="pao_effective_from_package">Effective expiry (package): %1$s</string>
+    <string name="pao_disabled_hint">Automatic PAO recalculation is disabled in Settings. Only the printed package expiry is used.</string>
+    <string name="pao_split_dialog_title">Multiple packages (%1$d)</string>
+    <string name="pao_split_dialog_body">You have %1$d packages in this entry. Do you want to open only 1 package (keeping the others sealed with their original expiry) or mark all of them as opened? If an intake reminder is active, it will move to the opened package.</string>
+    <string name="pao_split_open_one">Open 1 package</string>
+    <string name="pao_split_open_all">Mark all (%1$d)</string>
 
     <string name="settings_section_catalogs">Offline Catalogs (AIFA &amp; RDM)</string>
     <string name="settings_never_synced">Never synced</string>

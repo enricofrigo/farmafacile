@@ -11,9 +11,11 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -25,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
@@ -261,6 +264,96 @@ fun SettingsScreen(
                                 onClick = { viewModel.setExpiryDays(days) },
                                 label = { Text(stringResource(R.string.settings_days_before, days)) }
                             )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                stringResource(R.string.settings_pao_recalc_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                stringResource(R.string.settings_pao_recalc_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.paoRecalculationEnabled,
+                            onCheckedChange = { viewModel.setPaoRecalculationEnabled(it) }
+                        )
+                    }
+
+                    if (state.paoRecalculationEnabled) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            stringResource(R.string.settings_pao_default_label),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val paoPresets = listOf(7, 15, 30, 60, 90, 180)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            paoPresets.forEach { days ->
+                                val label = if (days == 180) {
+                                    stringResource(R.string.settings_pao_6_months)
+                                } else {
+                                    stringResource(R.string.settings_pao_days_short, days)
+                                }
+                                FilterChip(
+                                    selected = state.defaultPaoDays == days,
+                                    onClick = { viewModel.setDefaultPaoDays(days) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+
+                        var customPaoInput by remember(state.defaultPaoDays) {
+                            mutableStateOf(
+                                if (state.defaultPaoDays in paoPresets) "" else state.defaultPaoDays.toString()
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = customPaoInput,
+                                onValueChange = { value ->
+                                    if (value.all { it.isDigit() } && value.length <= 4) {
+                                        customPaoInput = value
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.settings_pao_custom_days)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
+                            val parsedCustom = customPaoInput.toIntOrNull()
+                            OutlinedButton(
+                                onClick = {
+                                    if (parsedCustom != null && parsedCustom > 0) {
+                                        viewModel.setDefaultPaoDays(parsedCustom)
+                                    }
+                                },
+                                enabled = parsedCustom != null && parsedCustom > 0 && parsedCustom != state.defaultPaoDays
+                            ) {
+                                Text(stringResource(R.string.settings_pao_custom_apply))
+                            }
                         }
                     }
 

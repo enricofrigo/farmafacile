@@ -68,6 +68,32 @@
     <string name="settings_exact_alarm_title">Sveglie esatte non consentite</string>
     <string name="settings_exact_alarm_desc">Senza questo permesso i promemoria delle dosi potrebbero subire ritardi in modalità risparmio energetico.</string>
     <string name="settings_allow_exact_alarm">Consenti Sveglie Esatte</string>
+    <string name="settings_pao_recalc_title">Ricalcola scadenza dopo apertura (PAO)</string>
+    <string name="settings_pao_recalc_desc">Quando attivo, le confezioni aperte usano la data più vicina tra scadenza stampata e data di apertura + durata PAO.</string>
+    <string name="settings_pao_default_label">Durata PAO predefinita:</string>
+    <string name="settings_pao_custom_days">Personalizzata (giorni)</string>
+    <string name="settings_pao_custom_apply">Applica</string>
+    <string name="settings_pao_days_short">%1$d gg</string>
+    <string name="settings_pao_6_months">6 mesi</string>
+
+    <!-- PAO (Add/Edit & Detail) -->
+    <string name="pao_section_title">Validità dopo apertura (PAO)</string>
+    <string name="pao_section_desc">Utile per colliri, sciroppi, creme e antibiotici ricostituiti</string>
+    <string name="pao_mark_opened_today">Aperto oggi</string>
+    <string name="pao_mark_opened_today_short">Segna aperto oggi</string>
+    <string name="pao_mark_opened_today_pao">Segna aperto oggi (PAO)</string>
+    <string name="pao_remove">Rimuovi</string>
+    <string name="pao_opened_on">Aperto il: %1$s</string>
+    <string name="pao_change_date">Cambia data</string>
+    <string name="pao_duration_label">Durata dopo apertura:</string>
+    <string name="pao_custom_duration_label">Durata personalizzata (giorni)</string>
+    <string name="pao_effective_from_pao">Scadenza effettiva (da PAO): %1$s</string>
+    <string name="pao_effective_from_package">Scadenza effettiva (confezione): %1$s</string>
+    <string name="pao_disabled_hint">Ricalcolo automatico PAO disattivato nelle Impostazioni. Viene usata solo la scadenza stampata sulla confezione.</string>
+    <string name="pao_split_dialog_title">Più confezioni presenti (%1$d)</string>
+    <string name="pao_split_dialog_body">Hai %1$d confezioni in questa voce. Vuoi aprirne solo 1 (mantenendo le altre chiuse con la scadenza normale) oppure segnarle tutte come aperte? Se è attivo un promemoria di assunzione, verrà spostato sulla confezione aperta.</string>
+    <string name="pao_split_open_one">Apri 1 confezione</string>
+    <string name="pao_split_open_all">Segna tutte (%1$d)</string>
 
     <string name="settings_section_catalogs">Cataloghi Offline (AIFA e RDM)</string>
     <string name="settings_never_synced">Mai sincronizzato</string>

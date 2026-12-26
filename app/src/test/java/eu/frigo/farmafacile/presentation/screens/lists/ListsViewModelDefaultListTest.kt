@@ -66,6 +66,7 @@ class ListsViewModelDefaultListTest {
         every { deviceRepo.getDevicesLastUpdatedTimestamp() } returns flowOf(null)
         every { settingsRepo.hasInitializedDefaultList() } returns flowOf(true)
         every { settingsRepo.isCatalogBannerDismissed() } returns flowOf(false)
+        every { settingsRepo.isPaoRecalculationEnabled() } returns flowOf(true)
         every { settingsRepo.getDefaultListId() } returns defaultListIdFlow
         coEvery { settingsRepo.setDefaultListId(any()) } answers {
             defaultListIdFlow.value = firstArg()

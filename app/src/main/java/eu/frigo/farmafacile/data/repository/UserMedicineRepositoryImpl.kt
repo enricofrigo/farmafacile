@@ -50,6 +50,14 @@ class UserMedicineRepositoryImpl @Inject constructor(
         userMedicineDao.insertOrUpdate(UserMedicineEntity.fromDomain(medicine, gson))
     }
 
+    override suspend fun splitAndOpenMedicine(originalClosed: UserMedicine, openedBox: UserMedicine) =
+        withContext(ioDispatcher) {
+            userMedicineDao.splitAndOpen(
+                originalClosed = UserMedicineEntity.fromDomain(originalClosed, gson),
+                openedBox = UserMedicineEntity.fromDomain(openedBox, gson)
+            )
+        }
+
     override suspend fun softDeleteMedicine(id: String) = withContext(ioDispatcher) {
         userMedicineDao.softDelete(id)
     }

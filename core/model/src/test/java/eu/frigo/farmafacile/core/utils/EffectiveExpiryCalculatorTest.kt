@@ -58,4 +58,20 @@ class EffectiveExpiryCalculatorTest {
         assertFalse(none.isPaoDriven)
         assertEquals(ExpiryUrgencyLevel.UNKNOWN, none.status.level)
     }
+
+    @Test
+    fun `ignores PAO date when recalculateOnOpen is false`() {
+        val result = EffectiveExpiryCalculator.calculate(
+            packageExpiryDate = LocalDate.of(2028, 6, 30),
+            openedDate = LocalDate.of(2026, 12, 10),
+            paoDays = 30,
+            referenceDate = today,
+            recalculateOnOpen = false
+        )
+
+        assertEquals(LocalDate.of(2028, 6, 30), result.effectiveExpiryDate)
+        assertEquals(LocalDate.of(2027, 1, 9), result.paoExpiryDate)
+        assertFalse(result.isPaoDriven)
+        assertEquals(ExpiryUrgencyLevel.GOOD, result.status.level)
+    }
 }
