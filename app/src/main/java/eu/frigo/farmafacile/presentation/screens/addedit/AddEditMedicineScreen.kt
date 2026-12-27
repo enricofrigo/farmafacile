@@ -37,7 +37,8 @@ import java.time.LocalDate
 @Composable
 fun AddEditMedicineScreen(
     viewModel: AddEditMedicineViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onScanExpiry: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -129,9 +130,20 @@ fun AddEditMedicineScreen(
                 onValueChange = {},
                 readOnly = true,
                 label = { Text("Data di Scadenza") },
+                supportingText = {
+                    Text(stringResource(R.string.addedit_expiry_supporting))
+                },
                 trailingIcon = {
-                    IconButton(onClick = { datePickerDialog.show() }) {
-                        Icon(Icons.Default.CalendarMonth, contentDescription = "Scegli Data")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onScanExpiry) {
+                            Icon(
+                                Icons.Default.DocumentScanner,
+                                contentDescription = stringResource(R.string.addedit_scan_expiry_cd)
+                            )
+                        }
+                        IconButton(onClick = { datePickerDialog.show() }) {
+                            Icon(Icons.Default.CalendarMonth, contentDescription = "Scegli Data")
+                        }
                     }
                 },
                 modifier = Modifier

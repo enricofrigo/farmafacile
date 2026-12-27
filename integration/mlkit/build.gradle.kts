@@ -26,6 +26,7 @@ android {
 dependencies {
     api(project(":core:scanner"))
     implementation(libs.google.mlkit.barcode.scanning)
+    implementation(libs.google.mlkit.text.recognition)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

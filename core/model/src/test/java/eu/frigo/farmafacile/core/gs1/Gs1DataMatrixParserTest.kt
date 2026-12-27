@@ -148,4 +148,17 @@ class Gs1DataMatrixParserTest {
         // Non-Italian GTIN (prefix 40) returns empty
         assertTrue(Gs1DataMatrixParser.extractItalianAicCandidatesFromGtin("04012345678901").isEmpty())
     }
+
+    @Test
+    fun testRejectsNonNumericAi01AndAi716Values() {
+        // Dulcolax IPZS optical stamp DataMatrix starts with "01" followed by alphanumeric Code 32 ("08LL68")
+        val ipzsLike = parser.parse("010730820708LL68")
+        assertNull(ipzsLike.gtin)
+        assertFalse(ipzsLike.hasStructuredData)
+
+        // Bracketed non-numeric AI 01 and AI 716 must also be rejected
+        val invalidBracketed = parser.parse("(01)0730820708LL68(716)008997ABC")
+        assertNull(invalidBracketed.gtin)
+        assertNull(invalidBracketed.aic)
+    }
 }

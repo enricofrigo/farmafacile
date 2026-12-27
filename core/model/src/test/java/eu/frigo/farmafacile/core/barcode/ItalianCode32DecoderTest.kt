@@ -71,4 +71,50 @@ class ItalianCode32DecoderTest {
         assertTrue(eanResult is ClassifiedBarcode.EanOrMinsan)
         assertEquals("8012345678907", (eanResult as ClassifiedBarcode.EanOrMinsan).code)
     }
+
+    @Test
+    fun `decodes and classifies real IPZS DM 30-05-2014 rectangular optical stamp DataMatrix payloads`() {
+        // Real Italian optical stamp DataMatrix codes (<10-digit targa><6-char Code 32>):
+        // Dulcolax (starts with "01", must NOT be misclassified as GS1 AI 01 GTIN!)
+        val dulcolax = classifier.classify("010730820708LL68")
+        assertTrue(dulcolax is ClassifiedBarcode.ItalianCode32Aic)
+        dulcolax as ClassifiedBarcode.ItalianCode32Aic
+        assertEquals("008997064", dulcolax.aic)
+        assertEquals("08LL68", dulcolax.rawCode32)
+        assertEquals("010730820", dulcolax.serialNumber)
+
+        // Flomax (starts with "00")
+        val flomax = classifier.classify("00057901800TZFLU")
+        assertTrue(flomax is ClassifiedBarcode.ItalianCode32Aic)
+        flomax as ClassifiedBarcode.ItalianCode32Aic
+        assertEquals("027244122", flomax.aic)
+        assertEquals("0TZFLU", flomax.rawCode32)
+        assertEquals("000579018", flomax.serialNumber)
+
+        // Buscopan AIP (starts with "00")
+        val buscopan = classifier.classify("000353159419XMP8")
+        assertTrue(buscopan is ClassifiedBarcode.ItalianCode32Aic)
+        buscopan as ClassifiedBarcode.ItalianCode32Aic
+        assertEquals("043962024", buscopan.aic)
+        assertEquals("19XMP8", buscopan.rawCode32)
+        assertEquals("000353159", buscopan.serialNumber)
+
+        // Maalox Reflusso (starts with "00")
+        val maalox = classifier.classify("]d10042118435174XSP")
+        assertTrue(maalox is ClassifiedBarcode.ItalianCode32Aic)
+        maalox as ClassifiedBarcode.ItalianCode32Aic
+        assertEquals("041056021", maalox.aic)
+        assertEquals("174XSP", maalox.rawCode32)
+        assertEquals("004211843", maalox.serialNumber)
+    }
+
+    @Test
+    fun `does not misclassify 16-digit GS1 AI 01 valid GTIN-14 as Italian optical stamp DataMatrix`() {
+        // Pure-numeric GS1 (01) + valid GTIN-14 (check digit 2)
+        val gtinOnly = "0108000003670452"
+        assertNull(ItalianCode32Decoder.decodeOpticalStampDataMatrix(gtinOnly))
+        val classified = classifier.classify(gtinOnly)
+        assertTrue(classified is ClassifiedBarcode.Gs1DataMatrix)
+        assertEquals("08000003670452", (classified as ClassifiedBarcode.Gs1DataMatrix).data.gtin)
+    }
 }

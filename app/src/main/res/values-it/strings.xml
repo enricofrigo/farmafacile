@@ -40,10 +40,24 @@
     <string name="dosage_title">Dosi di Oggi</string>
 
     <!-- Scanner Screen -->
+    <string name="scanner_title_product">Scansione Barcode &amp; DataMatrix</string>
+    <string name="scanner_title_expiry">Leggi Data di Scadenza</string>
     <string name="scanner_code_read_searching">Codice letto, ricerca in corso...</string>
-    <string name="scanner_scan_expiry_later">Scansiona scadenza / DataMatrix</string>
-    <string name="scanner_waiting_expiry_hint">Inquadra ora il DataMatrix per acquisire scadenza e lotto</string>
+    <string name="scanner_scan_expiry_later">Leggi scadenza (Testo SCAD / DataMatrix)</string>
+    <string name="scanner_rescan_expiry">Rileggi scadenza (Testo SCAD / DataMatrix)</string>
+    <string name="scanner_waiting_expiry_hint">Inquadra la scritta SCAD (es. 05/2028) o il DataMatrix</string>
+    <string name="scanner_expiry_bottom_hint">Inquadra il testo SCAD / EXP o il DataMatrix • Accendi la torcia per stampa a pressione</string>
+    <string name="scanner_product_bottom_hint">Inquadra DataMatrix GS1, Bollino Ottico (Code 32) o barcode • Tocca per mettere a fuoco</string>
+    <string name="scanner_expiry_mode_auto">Auto</string>
+    <string name="scanner_expiry_mode_text">Testo (SCAD)</string>
+    <string name="scanner_expiry_mode_datamatrix">DataMatrix</string>
+    <string name="scanner_live_expiry_confirm">Letto: %1$s (%2$s) • Tocca per usare</string>
+    <string name="scanner_ocr_expiry_badge">Scadenza letta da testo: %1$s (%2$s)</string>
+    <string name="scanner_ocr_verify_hint">Verifica sempre sulla scatola; puoi correggere mese/anno qui sotto.</string>
     <string name="scanner_expiry_not_found_toast">Nessuna data di scadenza trovata in questo codice</string>
+    <string name="scanner_expiry_photo_not_found">Nessuna data di scadenza rilevata nella foto (né DataMatrix né testo SCAD/EXP). Prova con una foto più nitida o con più luce.</string>
+    <string name="addedit_scan_expiry_cd">Leggi scadenza dalla scatola</string>
+    <string name="addedit_expiry_supporting">Scegli dal calendario o leggi testo SCAD stampigliato / DataMatrix</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Impostazioni</string>

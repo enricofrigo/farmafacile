@@ -9,7 +9,11 @@ import javax.inject.Inject
  */
 sealed class ClassifiedBarcode {
     data class Gs1DataMatrix(val data: Gs1BarcodeData) : ClassifiedBarcode()
-    data class ItalianCode32Aic(val aic: String, val rawCode32: String) : ClassifiedBarcode()
+    data class ItalianCode32Aic(
+        val aic: String,
+        val rawCode32: String,
+        val serialNumber: String? = null
+    ) : ClassifiedBarcode()
     data class EanOrMinsan(val code: String) : ClassifiedBarcode()
     data class IgnoredOpticalStampSerial(val rawContent: String) : ClassifiedBarcode()
     data class Unknown(val rawContent: String) : ClassifiedBarcode()
@@ -36,6 +40,17 @@ class PharmaBarcodeClassifier @Inject constructor(
             return ClassifiedBarcode.ItalianCode32Aic(
                 aic = decodedCode32Aic,
                 rawCode32 = trimmed
+            )
+        }
+
+        // 1b. Check Italian IPZS Optical Stamp rectangular DataMatrix (DM 30/05/2014):
+        //     <10-digit targa serial><6-char Code 32>, e.g. 000353159419XMP8 or 010730820708LL68
+        val opticalStampData = ItalianCode32Decoder.decodeOpticalStampDataMatrix(trimmed)
+        if (opticalStampData != null) {
+            return ClassifiedBarcode.ItalianCode32Aic(
+                aic = opticalStampData.aic,
+                rawCode32 = opticalStampData.rawCode32,
+                serialNumber = opticalStampData.serialNumber
             )
         }
 

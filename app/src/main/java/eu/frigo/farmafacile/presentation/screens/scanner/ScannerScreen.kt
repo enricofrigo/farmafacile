@@ -23,6 +23,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -54,7 +57,8 @@ import java.util.concurrent.TimeUnit
 @Composable
 fun ScannerScreen(
     viewModel: ScannerViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onExpiryCaptured: (String) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -102,6 +106,11 @@ fun ScannerScreen(
         }
     }
 
+    LaunchedEffect(state.capturedExpiryForCaller) {
+        val captured = state.capturedExpiryForCaller ?: return@LaunchedEffect
+        onExpiryCaptured(captured.toString())
+    }
+
     val isCodeDetectedAndSearching = !state.isScanning &&
         !state.showResultDialog &&
         !state.isProcessingPhoto &&
@@ -120,7 +129,15 @@ fun ScannerScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Scansione Barcode & DataMatrix", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = stringResource(
+                            if (state.isExpiryCaptureActive) R.string.scanner_title_expiry
+                            else R.string.scanner_title_product
+                        ),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
@@ -149,15 +166,20 @@ fun ScannerScreen(
             if (hasCameraPermission) {
                 val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
                 val barcodeAnalyzer = remember(viewModel) { viewModel.barcodeAnalyzerFactory.create() }
+                val textOcrAnalyzer = remember(viewModel) { viewModel.textOcrAnalyzerFactory.create() }
+                val latestExpiryCaptureActive by rememberUpdatedState(state.isExpiryCaptureActive)
+                val latestExpiryScanSource by rememberUpdatedState(state.expiryScanSource)
+                val lastOcrDispatchMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
 
-                DisposableEffect(barcodeAnalyzer) {
+                DisposableEffect(barcodeAnalyzer, textOcrAnalyzer) {
                     onDispose {
                         barcodeAnalyzer.close()
+                        textOcrAnalyzer.close()
                         cameraExecutor.shutdown()
                     }
                 }
 
-                // CameraX Preview and pluggable Barcode Analyzer (shared across fdroid & play)
+                // CameraX Preview and pluggable Barcode + OCR Analyzers (shared across fdroid & play)
                 AndroidView(
                     factory = { ctx ->
                         val previewView = PreviewView(ctx)
@@ -175,8 +197,36 @@ fun ScannerScreen(
                                 .build()
                                 .also {
                                     it.setAnalyzer(cameraExecutor) { imageProxy ->
-                                        barcodeAnalyzer.analyze(imageProxy) { rawBarcode ->
-                                            viewModel.onBarcodeScanned(rawBarcode)
+                                        if (!latestExpiryCaptureActive) {
+                                            barcodeAnalyzer.analyzeBatch(imageProxy) { rawBarcodes ->
+                                                viewModel.onBarcodesScanned(rawBarcodes)
+                                            }
+                                        } else {
+                                            when (latestExpiryScanSource) {
+                                                ExpiryScanSource.DATAMATRIX -> {
+                                                    barcodeAnalyzer.analyzeBatch(imageProxy) { rawBarcodes ->
+                                                        viewModel.onBarcodesScanned(rawBarcodes)
+                                                    }
+                                                }
+                                                ExpiryScanSource.TEXT_OCR -> {
+                                                    textOcrAnalyzer.analyze(imageProxy) { ocrText ->
+                                                        viewModel.onTextOcrScanned(ocrText)
+                                                    }
+                                                }
+                                                ExpiryScanSource.ALL -> {
+                                                    val now = System.currentTimeMillis()
+                                                    val lastOcr = lastOcrDispatchMs.get()
+                                                    if (now - lastOcr >= 380L && lastOcrDispatchMs.compareAndSet(lastOcr, now)) {
+                                                        textOcrAnalyzer.analyze(imageProxy) { ocrText ->
+                                                            viewModel.onTextOcrScanned(ocrText)
+                                                        }
+                                                    } else {
+                                                        barcodeAnalyzer.analyzeBatch(imageProxy) { rawBarcodes ->
+                                                            viewModel.onBarcodesScanned(rawBarcodes)
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -219,15 +269,27 @@ fun ScannerScreen(
                         .fillMaxSize()
                         .padding(24.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
+                    // Wide horizontal strip reticle in expiry capture mode for `SCAD MM/YYYY` embossed text
+                    val reticleModifier = if (state.isExpiryCaptureActive) {
+                        Modifier
+                            .align(Alignment.Center)
+                            .width(300.dp)
+                            .height(116.dp)
+                    } else {
+                        Modifier
                             .align(Alignment.Center)
                             .size(260.dp)
-                            .border(
-                                width = if (isCodeDetectedAndSearching) 4.dp else 2.dp,
-                                color = if (isCodeDetectedAndSearching) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
-                                shape = RoundedCornerShape(16.dp)
-                            )
+                    }
+                    val reticleColor = when {
+                        isCodeDetectedAndSearching || state.liveExpiryCandidate != null -> Color(0xFF4CAF50)
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    Box(
+                        modifier = reticleModifier.border(
+                            width = if (isCodeDetectedAndSearching || state.liveExpiryCandidate != null) 4.dp else 2.dp,
+                            color = reticleColor,
+                            shape = RoundedCornerShape(16.dp)
+                        )
                     )
 
                     // Top-end camera controls: Torch & Zoom 1x/2x
@@ -274,43 +336,118 @@ fun ScannerScreen(
                         }
                     }
 
-                    if (state.isWaitingForExpiryScan) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                    if (state.isExpiryCaptureActive) {
+                        Column(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(end = 110.dp)
+                                .padding(end = 110.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
                             ) {
-                                Text(
-                                    text = stringResource(R.string.scanner_waiting_expiry_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                TextButton(
-                                    onClick = { viewModel.cancelExpiryFollowUpScan() },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(stringResource(R.string.action_cancel), fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = stringResource(R.string.scanner_waiting_expiry_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (state.isWaitingForExpiryScan) {
+                                        TextButton(
+                                            onClick = { viewModel.cancelExpiryFollowUpScan() },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                        ) {
+                                            Text(stringResource(R.string.action_cancel), fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
+                            }
+
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = state.expiryScanSource == ExpiryScanSource.ALL,
+                                    onClick = { viewModel.setExpiryScanSource(ExpiryScanSource.ALL) },
+                                    label = { Text(stringResource(R.string.scanner_expiry_mode_auto)) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = Color.Black.copy(alpha = 0.6f),
+                                        labelColor = Color.White,
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                )
+                                FilterChip(
+                                    selected = state.expiryScanSource == ExpiryScanSource.TEXT_OCR,
+                                    onClick = { viewModel.setExpiryScanSource(ExpiryScanSource.TEXT_OCR) },
+                                    label = { Text(stringResource(R.string.scanner_expiry_mode_text)) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = Color.Black.copy(alpha = 0.6f),
+                                        labelColor = Color.White,
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                )
+                                FilterChip(
+                                    selected = state.expiryScanSource == ExpiryScanSource.DATAMATRIX,
+                                    onClick = { viewModel.setExpiryScanSource(ExpiryScanSource.DATAMATRIX) },
+                                    label = { Text(stringResource(R.string.scanner_expiry_mode_datamatrix)) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = Color.Black.copy(alpha = 0.6f),
+                                        labelColor = Color.White,
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Live OCR tap-to-confirm pill when an expiry candidate is spotted
+                    state.liveExpiryCandidate?.let { candidate ->
+                        if (state.isExpiryCaptureActive) {
+                            Button(
+                                onClick = { viewModel.confirmLiveExpiryCandidate(candidate) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF2E7D32),
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 96.dp)
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(
+                                        R.string.scanner_live_expiry_confirm,
+                                        candidate.matchedText,
+                                        candidate.expiryDate.toString()
+                                    ),
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
 
                     Text(
-                        text = "Inquadra DataMatrix GS1, Bollino Ottico (Code 32) o barcode • Tocca per mettere a fuoco",
+                        text = stringResource(
+                            if (state.isExpiryCaptureActive) R.string.scanner_expiry_bottom_hint
+                            else R.string.scanner_product_bottom_hint
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 32.dp)
+                            .padding(bottom = 24.dp)
                             .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     )
@@ -623,15 +760,49 @@ fun ScanResultDialog(
                     Text(text = "Seriale: $it", style = MaterialTheme.typography.bodySmall)
                 }
 
-                // Quick Month/Year Expiry Picker (100% FOSS) + Follow-up DataMatrix scan when expiry is missing
+                // Quick Month/Year Expiry Picker (100% FOSS) + Follow-up SCAD text OCR / DataMatrix scan
                 if (parsed?.expirationDate == null) {
+                    state.ocrMatchedExpiryText?.let { ocrSnippet ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.scanner_ocr_expiry_badge,
+                                        ocrSnippet,
+                                        state.manualExpiryDate?.toString().orEmpty()
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = stringResource(R.string.scanner_ocr_verify_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+
                     OutlinedButton(
                         onClick = onScanExpiryLater,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.scanner_scan_expiry_later))
+                        Text(
+                            stringResource(
+                                if (state.ocrMatchedExpiryText != null) R.string.scanner_rescan_expiry
+                                else R.string.scanner_scan_expiry_later
+                            )
+                        )
                     }
                     QuickMonthYearExpiryPicker(
                         selectedDate = state.manualExpiryDate,
@@ -694,11 +865,42 @@ fun QuickMonthYearExpiryPicker(
     onDateSelected: (LocalDate?) -> Unit
 ) {
     val currentYear = remember { LocalDate.now().year }
-    val years = remember(currentYear) { (currentYear..(currentYear + 6)).toList() }
+    val years = remember(currentYear, selectedDate) {
+        val minYear = minOf(currentYear, selectedDate?.year ?: currentYear)
+        val maxYear = maxOf(currentYear + 6, selectedDate?.year ?: (currentYear + 6))
+        (minYear..maxYear).toList()
+    }
     val months = remember { (1..12).toList() }
 
     var chosenYear by remember(selectedDate) { mutableStateOf(selectedDate?.year ?: currentYear) }
     var chosenMonth by remember(selectedDate) { mutableStateOf(selectedDate?.monthValue) }
+
+    val yearListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = selectedDate
+            ?.let { years.indexOf(it.year) }
+            ?.takeIf { it >= 0 }
+            ?.let { (it - 1).coerceAtLeast(0) }
+            ?: 0
+    )
+    val monthListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = selectedDate
+            ?.let { months.indexOf(it.monthValue) }
+            ?.takeIf { it >= 0 }
+            ?.let { (it - 1).coerceAtLeast(0) }
+            ?: 0
+    )
+
+    LaunchedEffect(selectedDate, years) {
+        val date = selectedDate ?: return@LaunchedEffect
+        val yearIndex = years.indexOf(date.year)
+        if (yearIndex >= 0) {
+            yearListState.animateScrollToItem((yearIndex - 1).coerceAtLeast(0))
+        }
+        val monthIndex = months.indexOf(date.monthValue)
+        if (monthIndex >= 0) {
+            monthListState.animateScrollToItem((monthIndex - 1).coerceAtLeast(0))
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -736,14 +938,13 @@ fun QuickMonthYearExpiryPicker(
             )
         }
 
-        // Year row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        // Year row (auto-scrolls to the recognized / selected year chip)
+        LazyRow(
+            state = yearListState,
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            years.forEach { year ->
+            items(years, key = { it }) { year ->
                 FilterChip(
                     selected = chosenYear == year,
                     onClick = {
@@ -757,14 +958,13 @@ fun QuickMonthYearExpiryPicker(
             }
         }
 
-        // Month row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        // Month row (auto-scrolls to the recognized / selected month chip)
+        LazyRow(
+            state = monthListState,
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            months.forEach { month ->
+            items(months, key = { it }) { month ->
                 FilterChip(
                     selected = chosenMonth == month,
                     onClick = {

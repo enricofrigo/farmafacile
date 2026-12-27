@@ -5,12 +5,18 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import eu.frigo.farmafacile.core.barcode.BarcodeFusionMerger
 import eu.frigo.farmafacile.core.barcode.ClassifiedBarcode
 import eu.frigo.farmafacile.core.barcode.PharmaBarcodeClassifier
+import eu.frigo.farmafacile.core.expiry.ExpiryParseConfidence
+import eu.frigo.farmafacile.core.expiry.ExpiryTextParser
+import eu.frigo.farmafacile.core.expiry.ParsedExpiryText
 import eu.frigo.farmafacile.core.gs1.Gs1BarcodeData
 import eu.frigo.farmafacile.core.gs1.Gs1DataMatrixParser
 import eu.frigo.farmafacile.core.scanner.BarcodeFrameAnalyzerFactory
 import eu.frigo.farmafacile.core.scanner.ImageBarcodeDecoder
+import eu.frigo.farmafacile.core.scanner.ImageTextRecognizer
+import eu.frigo.farmafacile.core.scanner.TextOcrFrameAnalyzerFactory
 import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.model.AifaMedicine
 import eu.frigo.farmafacile.domain.model.MedicalDevice
@@ -19,7 +25,10 @@ import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
 import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
+import eu.frigo.farmafacile.presentation.navigation.Screen
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,10 +40,24 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
+enum class ExpiryScanSource {
+    /** Simultaneously scans both printed/embossed text (`SCAD`/`EXP`) and GS1 DataMatrix. */
+    ALL,
+    /** Scans only printed/embossed text (e.g., `SCAD 05/2028`, `2028/05`). */
+    TEXT_OCR,
+    /** Scans only GS1 DataMatrix barcodes. */
+    DATAMATRIX
+}
+
 data class ScannerUiState(
     val isScanning: Boolean = true,
     val isProcessingPhoto: Boolean = false,
+    val isExpiryOnlyMode: Boolean = false,
     val isWaitingForExpiryScan: Boolean = false,
+    val expiryScanSource: ExpiryScanSource = ExpiryScanSource.ALL,
+    val liveExpiryCandidate: ParsedExpiryText? = null,
+    val ocrMatchedExpiryText: String? = null,
+    val capturedExpiryForCaller: LocalDate? = null,
     val scannedBarcodeData: Gs1BarcodeData? = null,
     val isCode32Scan: Boolean = false,
     val duplicateSerialMedicineName: String? = null,
@@ -51,14 +74,20 @@ data class ScannerUiState(
     val isSaving: Boolean = false,
     val saveSuccess: Boolean = false,
     val errorMessage: String? = null
-)
+) {
+    val isExpiryCaptureActive: Boolean
+        get() = isWaitingForExpiryScan || isExpiryOnlyMode
+}
 
 @HiltViewModel
 class ScannerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     val barcodeAnalyzerFactory: BarcodeFrameAnalyzerFactory,
+    val textOcrAnalyzerFactory: TextOcrFrameAnalyzerFactory,
     private val imageBarcodeDecoder: ImageBarcodeDecoder,
+    private val imageTextRecognizer: ImageTextRecognizer,
     private val barcodeClassifier: PharmaBarcodeClassifier,
+    private val expiryTextParser: ExpiryTextParser,
     private val aifaCatalogRepository: AifaCatalogRepository,
     private val medicalDeviceRepository: MedicalDeviceRepository,
     private val userMedicineRepository: UserMedicineRepository,
@@ -67,43 +96,274 @@ class ScannerViewModel @Inject constructor(
 ) : ViewModel() {
 
     val listId: String = checkNotNull(savedStateHandle["listId"])
+    private val initialExpiryOnlyMode: Boolean =
+        savedStateHandle.get<String>("mode") == Screen.Scanner.MODE_EXPIRY_ONLY
 
     private val isScanningGate = AtomicBoolean(true)
-    private val _uiState = MutableStateFlow(ScannerUiState())
+    private val fusionLock = Any()
+    private val pendingFusionBarcodes = LinkedHashSet<String>()
+    private var fusionTimerJob: Job? = null
+    private var fusionTimerIsUnknownOnly: Boolean = false
+    private val ocrCandidateLock = Any()
+    private var lastOcrCandidateDate: LocalDate? = null
+    private var consecutiveOcrHits: Int = 0
+
+    private val _uiState = MutableStateFlow(
+        ScannerUiState(isExpiryOnlyMode = initialExpiryOnlyMode)
+    )
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
 
+    fun setExpiryScanSource(source: ExpiryScanSource) {
+        resetOcrStability()
+        _uiState.update { it.copy(expiryScanSource = source, liveExpiryCandidate = null) }
+    }
+
     fun onBarcodeScanned(rawValue: String) {
-        // Atomic check-and-set prevents concurrent camera frames from opening duplicate dialogs
+        onBarcodesScanned(listOf(rawValue))
+    }
+
+    /**
+     * Processes one or more raw barcodes detected in a live camera frame.
+     *
+     * In normal product mode, applies a silent multi-barcode fusion window:
+     * - If the merged data already contains both AIC and expiry date, finalizes immediately (0 ms).
+     * - If only a partial structured code is available (e.g. Code 32 / IPZS DataMatrix without expiry,
+     *   or GS1 without AIC), silently accumulates additional frames for [FUSION_WINDOW_MS] so adjacent
+     *   DataMatrix/barcodes on the same box are merged automatically.
+     * - If only an unknown barcode is seen (e.g. a promotional QR near the optical stamp), waits
+     *   [UNKNOWN_FALLBACK_WINDOW_MS] before falling back so real pharma codes take priority.
+     */
+    fun onBarcodesScanned(rawValues: List<String>) {
+        if (rawValues.isEmpty()) return
+        val currentState = _uiState.value
+        if (currentState.isExpiryCaptureActive && currentState.expiryScanSource == ExpiryScanSource.TEXT_OCR) {
+            return
+        }
+
+        if (currentState.isExpiryCaptureActive) {
+            // Atomic check-and-set prevents concurrent camera frames from completing expiry capture twice
+            if (!isScanningGate.compareAndSet(true, false)) return
+            val merged = BarcodeFusionMerger.merge(rawValues, barcodeClassifier)
+            if (merged == null) {
+                isScanningGate.set(true)
+                return
+            }
+            if (currentState.isExpiryOnlyMode) {
+                val foundExpiry = merged.data.expirationDate
+                if (foundExpiry != null) {
+                    resetOcrStability()
+                    _uiState.update {
+                        it.copy(
+                            isScanning = false,
+                            liveExpiryCandidate = null,
+                            capturedExpiryForCaller = foundExpiry
+                        )
+                    }
+                } else {
+                    isScanningGate.set(true)
+                }
+            } else {
+                mergeExpiryScanAndReturn(merged.data)
+            }
+            return
+        }
+
+        if (!isScanningGate.get()) return
+
+        val relevant = rawValues
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .filter { barcodeClassifier.classify(it) !is ClassifiedBarcode.IgnoredOpticalStampSerial }
+            .toList()
+        if (relevant.isEmpty()) return
+
+        val immediateResult = synchronized(fusionLock) {
+            if (!isScanningGate.get()) return
+            pendingFusionBarcodes.addAll(relevant)
+            val merged = BarcodeFusionMerger.merge(pendingFusionBarcodes, barcodeClassifier) ?: return
+
+            if (merged.isCompleteForFastFinalize) {
+                if (isScanningGate.compareAndSet(true, false)) {
+                    fusionTimerJob?.cancel()
+                    fusionTimerJob = null
+                    fusionTimerIsUnknownOnly = false
+                    pendingFusionBarcodes.clear()
+                    merged
+                } else {
+                    null
+                }
+            } else if (merged.hasStructuredCode) {
+                if (fusionTimerJob == null || !fusionTimerJob!!.isActive || fusionTimerIsUnknownOnly) {
+                    fusionTimerJob?.cancel()
+                    fusionTimerIsUnknownOnly = false
+                    fusionTimerJob = scheduleFusionFinalize(FUSION_WINDOW_MS)
+                }
+                null
+            } else {
+                if (fusionTimerJob == null || !fusionTimerJob!!.isActive) {
+                    fusionTimerIsUnknownOnly = true
+                    fusionTimerJob = scheduleFusionFinalize(UNKNOWN_FALLBACK_WINDOW_MS)
+                }
+                null
+            }
+        }
+
+        if (immediateResult != null) {
+            lookupAndShowResult(
+                parsedData = immediateResult.data,
+                isCode32 = immediateResult.isCode32Scan,
+                rawFallback = immediateResult.rawUnknownFallback
+            )
+        }
+    }
+
+    private fun scheduleFusionFinalize(delayMs: Long): Job {
+        return viewModelScope.launch {
+            delay(delayMs)
+            val merged = synchronized(fusionLock) {
+                if (!isScanningGate.compareAndSet(true, false)) return@launch
+                fusionTimerJob = null
+                fusionTimerIsUnknownOnly = false
+                val snapshot = pendingFusionBarcodes.toList()
+                pendingFusionBarcodes.clear()
+                BarcodeFusionMerger.merge(snapshot, barcodeClassifier)
+            }
+            if (merged == null) {
+                isScanningGate.set(true)
+                return@launch
+            }
+            lookupAndShowResult(
+                parsedData = merged.data,
+                isCode32 = merged.isCode32Scan,
+                rawFallback = merged.rawUnknownFallback
+            )
+        }
+    }
+
+    private fun resetFusionWindow() {
+        synchronized(fusionLock) {
+            fusionTimerJob?.cancel()
+            fusionTimerJob = null
+            fusionTimerIsUnknownOnly = false
+            pendingFusionBarcodes.clear()
+        }
+    }
+
+    override fun onCleared() {
+        resetFusionWindow()
+        super.onCleared()
+    }
+
+    /**
+     * Handles OCR text read from a live camera frame when capturing an expiry date from the box.
+     * Requires multi-frame consensus (2 hits for explicit `SCAD`/`EXP` labels, 3 for unlabeled dates)
+     * to guard against transient misreads on embossed text, while surfacing a live tap-to-confirm chip.
+     */
+    fun onTextOcrScanned(rawText: String, referenceDate: LocalDate = LocalDate.now()) {
+        val currentState = _uiState.value
+        if (!currentState.isExpiryCaptureActive ||
+            !currentState.isScanning ||
+            currentState.expiryScanSource == ExpiryScanSource.DATAMATRIX ||
+            !isScanningGate.get()
+        ) {
+            return
+        }
+
+        val parsed = expiryTextParser.parse(rawText, referenceDate) ?: return
+
+        val shouldAutoConfirm = synchronized(ocrCandidateLock) {
+            if (lastOcrCandidateDate == parsed.expiryDate) {
+                consecutiveOcrHits++
+            } else {
+                lastOcrCandidateDate = parsed.expiryDate
+                consecutiveOcrHits = 1
+            }
+            val requiredHits = if (parsed.confidence == ExpiryParseConfidence.HIGH) {
+                HIGH_CONFIDENCE_REQUIRED_HITS
+            } else {
+                MEDIUM_CONFIDENCE_REQUIRED_HITS
+            }
+            consecutiveOcrHits >= requiredHits
+        }
+
+        _uiState.update { it.copy(liveExpiryCandidate = parsed) }
+
+        if (shouldAutoConfirm) {
+            confirmLiveExpiryCandidate(parsed)
+        }
+    }
+
+    /**
+     * Confirms a live OCR expiry candidate (either automatically after multi-frame consensus
+     * or immediately when the user taps the live preview chip).
+     */
+    fun confirmLiveExpiryCandidate(candidate: ParsedExpiryText? = _uiState.value.liveExpiryCandidate) {
+        val parsed = candidate ?: return
         if (!isScanningGate.compareAndSet(true, false)) return
+        applyCapturedOcrExpiry(parsed)
+    }
 
-        val classified = barcodeClassifier.classify(rawValue)
-        if (classified is ClassifiedBarcode.IgnoredOpticalStampSerial) {
-            // Silently ignore the optical stamp's secondary numeric serial barcode and keep scanning
-            isScanningGate.set(true)
-            return
+    private fun applyCapturedOcrExpiry(parsed: ParsedExpiryText) {
+        resetOcrStability()
+        val currentState = _uiState.value
+        if (currentState.isExpiryOnlyMode) {
+            _uiState.update {
+                it.copy(
+                    isScanning = false,
+                    isProcessingPhoto = false,
+                    liveExpiryCandidate = null,
+                    capturedExpiryForCaller = parsed.expiryDate
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    isScanning = false,
+                    isProcessingPhoto = false,
+                    isWaitingForExpiryScan = false,
+                    liveExpiryCandidate = null,
+                    manualExpiryDate = parsed.expiryDate,
+                    ocrMatchedExpiryText = parsed.matchedText,
+                    showResultDialog = true
+                )
+            }
         }
+    }
 
-        val (parsedData, isCode32) = toGs1AndFlag(classified, rawValue)
-        if (_uiState.value.isWaitingForExpiryScan) {
-            mergeExpiryScanAndReturn(parsedData)
-            return
+    private fun resetOcrStability() {
+        synchronized(ocrCandidateLock) {
+            lastOcrCandidateDate = null
+            consecutiveOcrHits = 0
         }
-        lookupAndShowResult(
-            parsedData = parsedData,
-            isCode32 = isCode32,
-            rawFallback = if (classified is ClassifiedBarcode.Unknown) rawValue else null
-        )
     }
 
     /**
      * Decodes all barcodes present in a user-selected photo [bitmap] and merges complementary
      * codes (e.g., GS1 DataMatrix with GTIN/expiry/lot + Italian Code 32 with AIC/MINSAN).
+     * When capturing an expiry date or when decoded barcodes lack an expiry date, also runs
+     * offline OCR to extract printed/embossed `SCAD` / `EXP` dates from the box.
      */
     fun onPhotoSelected(bitmap: Bitmap) {
         isScanningGate.set(false)
-        _uiState.update { it.copy(isScanning = false, isProcessingPhoto = true, errorMessage = null) }
+        resetFusionWindow()
+        resetOcrStability()
+        _uiState.update {
+            it.copy(
+                isScanning = false,
+                isProcessingPhoto = true,
+                liveExpiryCandidate = null,
+                errorMessage = null
+            )
+        }
 
         viewModelScope.launch {
+            val stateSnapshot = _uiState.value
+            if (stateSnapshot.isExpiryCaptureActive) {
+                handleExpiryPhoto(bitmap, stateSnapshot)
+                return@launch
+            }
+
             val decodeResult = runCatching {
                 withContext(ioDispatcher) {
                     imageBarcodeDecoder.decodeFromBitmap(bitmap)
@@ -121,12 +381,9 @@ class ScannerViewModel @Inject constructor(
                 return@launch
             }
             val rawBarcodes = decodeResult.getOrDefault(emptyList())
+            val merged = BarcodeFusionMerger.merge(rawBarcodes, barcodeClassifier)
 
-            val classifiedList = rawBarcodes
-                .map { it to barcodeClassifier.classify(it) }
-                .filter { (_, c) -> c !is ClassifiedBarcode.IgnoredOpticalStampSerial }
-
-            if (classifiedList.isEmpty()) {
+            if (merged == null) {
                 isScanningGate.set(true)
                 _uiState.update {
                     it.copy(
@@ -138,45 +395,81 @@ class ScannerViewModel @Inject constructor(
                 return@launch
             }
 
-            val gs1Entry = classifiedList.firstOrNull { it.second is ClassifiedBarcode.Gs1DataMatrix }
-            val code32Entry = classifiedList.firstOrNull { it.second is ClassifiedBarcode.ItalianCode32Aic }
-            val eanEntry = classifiedList.firstOrNull { it.second is ClassifiedBarcode.EanOrMinsan }
+            val mergedData = merged.data
+            val isCode32 = merged.isCode32Scan
+            val rawFallback = merged.rawUnknownFallback
 
-            val (mergedData, isCode32, rawFallback) = when {
-                gs1Entry != null -> {
-                    val gs1 = (gs1Entry.second as ClassifiedBarcode.Gs1DataMatrix).data
-                    val code32Aic = (code32Entry?.second as? ClassifiedBarcode.ItalianCode32Aic)?.aic
-                    val mergedAic = gs1.aic ?: code32Aic
-                    val merged = gs1.copy(
-                        aic = mergedAic,
-                        hasAic = mergedAic != null
-                    )
-                    Triple(merged, code32Entry != null, null)
-                }
-                code32Entry != null -> {
-                    val (data, flag) = toGs1AndFlag(code32Entry.second, code32Entry.first)
-                    Triple(data, flag, null)
-                }
-                eanEntry != null -> {
-                    val (data, flag) = toGs1AndFlag(eanEntry.second, eanEntry.first)
-                    Triple(data, flag, null)
-                }
-                else -> {
-                    val first = classifiedList.first()
-                    val (data, flag) = toGs1AndFlag(first.second, first.first)
-                    Triple(data, flag, first.first)
-                }
+            // If the photo contains a product barcode without an embedded expiry date (e.g. Code 32),
+            // opportunistically run OCR on the same photo to see if "SCAD MM/YYYY" is also visible.
+            val photoOcrExpiry: ParsedExpiryText? = if (mergedData.expirationDate == null) {
+                runCatching {
+                    withContext(ioDispatcher) {
+                        val text = imageTextRecognizer.recognizeText(bitmap)
+                        expiryTextParser.parse(text)
+                    }
+                }.getOrNull()
+            } else {
+                null
             }
 
             _uiState.update { it.copy(isProcessingPhoto = false) }
-            if (_uiState.value.isWaitingForExpiryScan) {
-                mergeExpiryScanAndReturn(mergedData)
-                return@launch
-            }
             lookupAndShowResult(
                 parsedData = mergedData,
                 isCode32 = isCode32,
-                rawFallback = rawFallback
+                rawFallback = rawFallback,
+                ocrExpiry = photoOcrExpiry
+            )
+        }
+    }
+
+    private suspend fun handleExpiryPhoto(bitmap: Bitmap, stateSnapshot: ScannerUiState) {
+        // 1. Try GS1 DataMatrix first unless user explicitly chose Text OCR only
+        if (stateSnapshot.expiryScanSource != ExpiryScanSource.TEXT_OCR) {
+            val rawBarcodes = runCatching {
+                withContext(ioDispatcher) { imageBarcodeDecoder.decodeFromBitmap(bitmap) }
+            }.getOrDefault(emptyList())
+
+            val gs1WithExpiry = rawBarcodes
+                .map { it to barcodeClassifier.classify(it) }
+                .map { (raw, cls) -> toGs1AndFlag(cls, raw).first }
+                .firstOrNull { it.expirationDate != null || !it.lotNumber.isNullOrBlank() }
+
+            if (gs1WithExpiry != null) {
+                if (stateSnapshot.isExpiryOnlyMode && gs1WithExpiry.expirationDate != null) {
+                    _uiState.update {
+                        it.copy(
+                            isProcessingPhoto = false,
+                            isScanning = false,
+                            capturedExpiryForCaller = gs1WithExpiry.expirationDate
+                        )
+                    }
+                    return
+                } else if (!stateSnapshot.isExpiryOnlyMode) {
+                    _uiState.update { it.copy(isProcessingPhoto = false) }
+                    mergeExpiryScanAndReturn(gs1WithExpiry)
+                    return
+                }
+            }
+        }
+
+        // 2. Fallback (or primary when TEXT_OCR selected): run offline OCR for printed/embossed SCAD text
+        if (stateSnapshot.expiryScanSource != ExpiryScanSource.DATAMATRIX) {
+            val ocrTextResult = runCatching {
+                withContext(ioDispatcher) { imageTextRecognizer.recognizeText(bitmap) }
+            }
+            val parsedExpiry = ocrTextResult.getOrNull()?.let { expiryTextParser.parse(it) }
+            if (parsedExpiry != null) {
+                applyCapturedOcrExpiry(parsedExpiry)
+                return
+            }
+        }
+
+        isScanningGate.set(true)
+        _uiState.update {
+            it.copy(
+                isScanning = true,
+                isProcessingPhoto = false,
+                errorMessage = "Nessuna data di scadenza rilevata nella foto (né DataMatrix né testo SCAD/EXP). Prova con una foto più nitida o con più luce."
             )
         }
     }
@@ -186,7 +479,8 @@ class ScannerViewModel @Inject constructor(
             is ClassifiedBarcode.Gs1DataMatrix -> classified.data to false
             is ClassifiedBarcode.ItalianCode32Aic -> Gs1BarcodeData(
                 rawContent = rawValue,
-                aic = classified.aic
+                aic = classified.aic,
+                serialNumber = classified.serialNumber
             ) to true
             is ClassifiedBarcode.EanOrMinsan -> {
                 val isNineDigitAic = classified.code.length == 9
@@ -204,14 +498,16 @@ class ScannerViewModel @Inject constructor(
     private fun lookupAndShowResult(
         parsedData: Gs1BarcodeData,
         isCode32: Boolean,
-        rawFallback: String?
+        rawFallback: String?,
+        ocrExpiry: ParsedExpiryText? = null
     ) {
         _uiState.update {
             it.copy(
                 isScanning = false,
                 scannedBarcodeData = parsedData,
                 isCode32Scan = isCode32,
-                manualExpiryDate = parsedData.expirationDate,
+                manualExpiryDate = parsedData.expirationDate ?: ocrExpiry?.expiryDate,
+                ocrMatchedExpiryText = if (parsedData.expirationDate == null) ocrExpiry?.matchedText else null,
                 duplicateSerialMedicineName = null
             )
         }
@@ -398,14 +694,18 @@ class ScannerViewModel @Inject constructor(
 
     /**
      * Switches the scanner into follow-up mode to capture a missing expiry date / lot from
-     * another side of the same package (e.g. GS1 DataMatrix after reading Code 32).
+     * another side of the same package (either printed/embossed `SCAD` text or GS1 DataMatrix).
      */
-    fun startExpiryFollowUpScan() {
+    fun startExpiryFollowUpScan(source: ExpiryScanSource = ExpiryScanSource.ALL) {
+        resetFusionWindow()
         isScanningGate.set(true)
+        resetOcrStability()
         _uiState.update {
             it.copy(
                 isScanning = true,
                 isWaitingForExpiryScan = true,
+                expiryScanSource = source,
+                liveExpiryCandidate = null,
                 showResultDialog = false,
                 errorMessage = null
             )
@@ -413,11 +713,14 @@ class ScannerViewModel @Inject constructor(
     }
 
     fun cancelExpiryFollowUpScan() {
+        resetFusionWindow()
         isScanningGate.set(false)
+        resetOcrStability()
         _uiState.update {
             it.copy(
                 isScanning = false,
                 isWaitingForExpiryScan = false,
+                liveExpiryCandidate = null,
                 showResultDialog = true
             )
         }
@@ -430,6 +733,7 @@ class ScannerViewModel @Inject constructor(
             isScanningGate.set(true)
             return
         }
+        resetOcrStability()
         val merged = (existing ?: followUp).copy(
             gtin = existing?.gtin ?: followUp.gtin,
             expirationDate = followUp.expirationDate ?: existing?.expirationDate,
@@ -440,6 +744,8 @@ class ScannerViewModel @Inject constructor(
             it.copy(
                 isScanning = false,
                 isWaitingForExpiryScan = false,
+                liveExpiryCandidate = null,
+                ocrMatchedExpiryText = if (merged.expirationDate != null) null else it.ocrMatchedExpiryText,
                 scannedBarcodeData = merged,
                 manualExpiryDate = merged.expirationDate ?: it.manualExpiryDate,
                 showResultDialog = true
@@ -448,12 +754,17 @@ class ScannerViewModel @Inject constructor(
     }
 
     fun resumeScanning() {
+        resetFusionWindow()
         isScanningGate.set(true)
+        resetOcrStability()
         _uiState.update {
             it.copy(
                 isScanning = true,
                 isProcessingPhoto = false,
                 isWaitingForExpiryScan = false,
+                liveExpiryCandidate = null,
+                ocrMatchedExpiryText = null,
+                capturedExpiryForCaller = null,
                 scannedBarcodeData = null,
                 isCode32Scan = false,
                 duplicateSerialMedicineName = null,
@@ -529,5 +840,12 @@ class ScannerViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    companion object {
+        private const val HIGH_CONFIDENCE_REQUIRED_HITS = 2
+        private const val MEDIUM_CONFIDENCE_REQUIRED_HITS = 3
+        internal const val FUSION_WINDOW_MS = 400L
+        internal const val UNKNOWN_FALLBACK_WINDOW_MS = 700L
     }
 }

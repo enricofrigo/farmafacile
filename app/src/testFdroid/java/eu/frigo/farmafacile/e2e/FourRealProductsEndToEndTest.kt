@@ -267,8 +267,23 @@ class FourRealProductsEndToEndTest {
     private fun createScannerVm() = ScannerViewModel(
         savedStateHandle = SavedStateHandle(mapOf("listId" to "home")),
         barcodeAnalyzerFactory = ZxingBarcodeFrameAnalyzerFactory(),
+        textOcrAnalyzerFactory = eu.frigo.farmafacile.core.scanner.TextOcrFrameAnalyzerFactory {
+            object : eu.frigo.farmafacile.core.scanner.TextOcrFrameAnalyzer {
+                override fun analyze(
+                    imageProxy: androidx.camera.core.ImageProxy,
+                    onTextDetected: (String) -> Unit
+                ) {
+                    imageProxy.close()
+                }
+                override fun close() = Unit
+            }
+        },
         imageBarcodeDecoder = ZxingImageBarcodeDecoder(),
+        imageTextRecognizer = object : eu.frigo.farmafacile.core.scanner.ImageTextRecognizer {
+            override suspend fun recognizeText(bitmap: android.graphics.Bitmap): String = ""
+        },
         barcodeClassifier = PharmaBarcodeClassifier(Gs1DataMatrixParser()),
+        expiryTextParser = eu.frigo.farmafacile.core.expiry.ExpiryTextParser(),
         aifaCatalogRepository = aifaRepo,
         medicalDeviceRepository = deviceRepo,
         userMedicineRepository = userMedRepo,

@@ -126,11 +126,17 @@ class Gs1DataMatrixParser {
             val value = token.substring(closeIdx + 1).trimEnd(GS_CHAR)
 
             when (ai) {
-                "01" -> gtin = value.take(14)
+                "01" -> {
+                    val candidate = value.take(14)
+                    if (candidate.length == 14 && candidate.all { it.isDigit() }) gtin = candidate
+                }
                 "17" -> expDate = parseGs1Date(value.take(6))
                 "10" -> lot = value.take(20)
                 "21" -> serial = value.take(20)
-                "716" -> aic = value.take(9)
+                "716" -> {
+                    val candidate = value.take(9)
+                    if (candidate.length == 9 && candidate.all { it.isDigit() }) aic = candidate
+                }
                 "710", "711", "712", "713", "714", "715" -> {
                     nhrnAi = ai
                     nhrn = value.take(20)
@@ -193,9 +199,9 @@ class Gs1DataMatrixParser {
                 val valueEnd = (valueStart + match.maxLength).coerceAtMost(length)
                 val value = if (valueStart < length) input.substring(valueStart, valueEnd) else ""
                 when (match.ai) {
-                    "01" -> if (value.length == 14) gtin = value
+                    "01" -> if (value.length == 14 && value.all { it.isDigit() }) gtin = value
                     "17" -> if (value.length == 6) expDate = parseGs1Date(value)
-                    "716" -> if (value.length == 9) aic = value
+                    "716" -> if (value.length == 9 && value.all { it.isDigit() }) aic = value
                 }
                 index = valueEnd
             } else {

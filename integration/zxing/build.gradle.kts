@@ -11,6 +11,7 @@ android {
 
     defaultConfig {
         minSdk = 26
+        consumerProguardFiles("consumer-rules.pro")
     }
 
     compileOptions {
@@ -26,6 +27,7 @@ android {
 dependencies {
     api(project(":core:scanner"))
     implementation(libs.zxing.core)
+    implementation(libs.tesseract4android)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

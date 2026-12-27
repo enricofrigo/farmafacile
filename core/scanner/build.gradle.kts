@@ -23,4 +23,6 @@ android {
 
 dependencies {
     api(libs.androidx.camera.core)
+
+    testImplementation(libs.junit)
 }

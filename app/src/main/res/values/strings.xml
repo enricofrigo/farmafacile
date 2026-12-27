@@ -40,10 +40,24 @@
     <string name="dosage_title">Today\'s Doses</string>
 
     <!-- Scanner Screen -->
+    <string name="scanner_title_product">Barcode &amp; DataMatrix Scan</string>
+    <string name="scanner_title_expiry">Scan Expiry Date</string>
     <string name="scanner_code_read_searching">Code read, searching...</string>
-    <string name="scanner_scan_expiry_later">Scan expiry / DataMatrix</string>
-    <string name="scanner_waiting_expiry_hint">Now scan the DataMatrix to capture expiry date &amp; lot</string>
+    <string name="scanner_scan_expiry_later">Scan expiry (SCAD text / DataMatrix)</string>
+    <string name="scanner_rescan_expiry">Re-scan expiry (SCAD text / DataMatrix)</string>
+    <string name="scanner_waiting_expiry_hint">Point at SCAD/EXP text (e.g. 05/2028) or DataMatrix</string>
+    <string name="scanner_expiry_bottom_hint">Frame the SCAD/EXP expiry text or DataMatrix • Turn on torch for embossed text</string>
+    <string name="scanner_product_bottom_hint">Frame GS1 DataMatrix, Code 32 optical stamp or barcode • Tap to focus</string>
+    <string name="scanner_expiry_mode_auto">Auto</string>
+    <string name="scanner_expiry_mode_text">Text (SCAD)</string>
+    <string name="scanner_expiry_mode_datamatrix">DataMatrix</string>
+    <string name="scanner_live_expiry_confirm">Detected: %1$s (%2$s) • Tap to use</string>
+    <string name="scanner_ocr_expiry_badge">Expiry read from box text: %1$s (%2$s)</string>
+    <string name="scanner_ocr_verify_hint">Always verify against the box; you can adjust month/year below.</string>
     <string name="scanner_expiry_not_found_toast">No expiry date found in this code</string>
+    <string name="scanner_expiry_photo_not_found">No expiry date found in the photo (neither DataMatrix nor SCAD/EXP text). Try a sharper, well-lit image.</string>
+    <string name="addedit_scan_expiry_cd">Read expiry from box</string>
+    <string name="addedit_expiry_supporting">Pick from calendar or read printed/embossed SCAD text or DataMatrix</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>

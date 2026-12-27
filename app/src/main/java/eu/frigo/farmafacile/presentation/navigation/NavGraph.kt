@@ -1,7 +1,10 @@
 package eu.frigo.farmafacile.presentation.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -79,12 +82,21 @@ fun FarmaFacileNavGraph(
         // 3. Scanner Screen
         composable(
             route = Screen.Scanner.route,
-            arguments = listOf(navArgument("listId") { type = NavType.StringType })
+            arguments = listOf(
+                navArgument("listId") { type = NavType.StringType },
+                navArgument("mode") { type = NavType.StringType; defaultValue = Screen.Scanner.MODE_PRODUCT }
+            )
         ) {
             val viewModel: ScannerViewModel = hiltViewModel()
             ScannerScreen(
                 viewModel = viewModel,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onExpiryCaptured = { isoDate ->
+                    navController.previousBackStackEntry
+                        ?.savedStateHandle
+                        ?.set(Screen.Scanner.RESULT_EXPIRY_ISO_KEY, isoDate)
+                    navController.popBackStack()
+                }
             )
         }
 
@@ -99,11 +111,31 @@ fun FarmaFacileNavGraph(
                 navArgument("lot") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("serial") { type = NavType.StringType; nullable = true; defaultValue = null }
             )
-        ) {
+        ) { backStackEntry ->
             val viewModel: AddEditMedicineViewModel = hiltViewModel()
+            val scannedExpiryIso by backStackEntry.savedStateHandle
+                .getStateFlow<String?>(Screen.Scanner.RESULT_EXPIRY_ISO_KEY, null)
+                .collectAsStateWithLifecycle()
+            LaunchedEffect(scannedExpiryIso) {
+                val iso = scannedExpiryIso
+                if (!iso.isNullOrBlank()) {
+                    runCatching { java.time.LocalDate.parse(iso) }
+                        .getOrNull()
+                        ?.let { viewModel.onExpiryDateChanged(it) }
+                    backStackEntry.savedStateHandle.remove<String>(Screen.Scanner.RESULT_EXPIRY_ISO_KEY)
+                }
+            }
             AddEditMedicineScreen(
                 viewModel = viewModel,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onScanExpiry = {
+                    navController.navigate(
+                        Screen.Scanner.createRoute(
+                            listId = viewModel.listId,
+                            mode = Screen.Scanner.MODE_EXPIRY_ONLY
+                        )
+                    )
+                }
             )
         }
 

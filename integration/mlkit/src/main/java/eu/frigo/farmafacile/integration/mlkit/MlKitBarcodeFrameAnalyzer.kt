@@ -29,16 +29,25 @@ class MlKitBarcodeFrameAnalyzer : BarcodeFrameAnalyzer {
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy, onBarcodeDetected: (String) -> Unit) {
+        analyzeBatch(imageProxy) { values ->
+            for (raw in values) {
+                onBarcodeDetected(raw)
+            }
+        }
+    }
+
+    @OptIn(ExperimentalGetImage::class)
+    override fun analyzeBatch(imageProxy: ImageProxy, onBarcodesDetected: (List<String>) -> Unit) {
         val mediaImage = imageProxy.image
         if (mediaImage != null) {
             val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
             barcodeScanner.process(image)
                 .addOnSuccessListener { barcodes ->
-                    for (barcode in barcodes) {
-                        barcode.rawValue?.let { raw ->
-                            onBarcodeDetected(raw)
-                            return@addOnSuccessListener
-                        }
+                    val values = barcodes
+                        .mapNotNull { it.rawValue?.takeIf(String::isNotBlank) }
+                        .distinct()
+                    if (values.isNotEmpty()) {
+                        onBarcodesDetected(values)
                     }
                 }
                 .addOnCompleteListener {

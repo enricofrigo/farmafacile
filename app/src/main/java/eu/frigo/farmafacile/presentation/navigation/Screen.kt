@@ -5,8 +5,12 @@ sealed class Screen(val route: String) {
     data object ListDetail : Screen("list_detail/{listId}") {
         fun createRoute(listId: String) = "list_detail/$listId"
     }
-    data object Scanner : Screen("scanner/{listId}") {
-        fun createRoute(listId: String) = "scanner/$listId"
+    data object Scanner : Screen("scanner/{listId}?mode={mode}") {
+        const val MODE_PRODUCT = "product"
+        const val MODE_EXPIRY_ONLY = "expiry_only"
+        const val RESULT_EXPIRY_ISO_KEY = "scanned_expiry_iso"
+
+        fun createRoute(listId: String, mode: String = MODE_PRODUCT) = "scanner/$listId?mode=$mode"
     }
     data object AddEditMedicine : Screen("add_edit/{listId}?medicineId={medicineId}&aic={aic}&expiry={expiry}&lot={lot}&serial={serial}") {
         fun createRoute(

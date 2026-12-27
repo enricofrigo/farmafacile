@@ -12,6 +12,19 @@ interface BarcodeFrameAnalyzer : AutoCloseable {
      * Implementations are always responsible for closing [imageProxy].
      */
     fun analyze(imageProxy: ImageProxy, onBarcodeDetected: (String) -> Unit)
+
+    /**
+     * Processes [imageProxy] and invokes [onBarcodesDetected] with all distinct non-blank barcode
+     * values detected in the same camera frame (e.g., Code 32 + IPZS DataMatrix + GS1 DataMatrix).
+     * Implementations are always responsible for closing [imageProxy].
+     */
+    fun analyzeBatch(imageProxy: ImageProxy, onBarcodesDetected: (List<String>) -> Unit) {
+        analyze(imageProxy) { single ->
+            if (single.isNotBlank()) {
+                onBarcodesDetected(listOf(single))
+            }
+        }
+    }
 }
 
 /**

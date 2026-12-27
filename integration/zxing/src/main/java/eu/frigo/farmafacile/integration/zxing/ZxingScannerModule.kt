@@ -6,6 +6,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import eu.frigo.farmafacile.core.scanner.BarcodeFrameAnalyzerFactory
 import eu.frigo.farmafacile.core.scanner.ImageBarcodeDecoder
+import eu.frigo.farmafacile.core.scanner.ImageTextRecognizer
+import eu.frigo.farmafacile.core.scanner.TextOcrFrameAnalyzerFactory
 import javax.inject.Singleton
 
 @Module
@@ -23,4 +25,16 @@ abstract class ZxingScannerModule {
     abstract fun bindImageBarcodeDecoder(
         impl: ZxingImageBarcodeDecoder
     ): ImageBarcodeDecoder
+
+    @Binds
+    @Singleton
+    abstract fun bindTextOcrFrameAnalyzerFactory(
+        impl: TesseractTextOcrFrameAnalyzerFactory
+    ): TextOcrFrameAnalyzerFactory
+
+    @Binds
+    @Singleton
+    abstract fun bindImageTextRecognizer(
+        impl: TesseractImageTextRecognizer
+    ): ImageTextRecognizer
 }
