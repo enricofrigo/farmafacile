@@ -9,16 +9,19 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
-val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystorePropertiesContent = providers
+    .fileContents(rootProject.layout.projectDirectory.file("keystore.properties"))
+    .asText
+    .orNull
 val keystoreProperties = Properties().apply {
-    if (keystorePropertiesFile.exists()) {
-        keystorePropertiesFile.inputStream().use { load(it) }
+    if (keystorePropertiesContent != null) {
+        keystorePropertiesContent.reader().use { load(it) }
     }
 }
 
-val hasPlaySigning = keystorePropertiesFile.exists() &&
+val hasPlaySigning = keystorePropertiesContent != null &&
     !keystoreProperties.getProperty("storeFile").isNullOrBlank()
-val hasFossSigning = keystorePropertiesFile.exists() &&
+val hasFossSigning = keystorePropertiesContent != null &&
     !keystoreProperties.getProperty("fossStoreFile").isNullOrBlank()
 
 android {
@@ -38,8 +41,8 @@ android {
         }
 
         val catalogPublicKeyB64 = (
-            project.findProperty("catalogSigningPublicKeyB64")?.toString()
-                ?: System.getenv("CATALOG_SIGNING_PUBLIC_KEY_B64")
+            providers.gradleProperty("catalogSigningPublicKeyB64").orNull
+                ?: providers.environmentVariable("CATALOG_SIGNING_PUBLIC_KEY_B64").orNull
                 ?: ""
             ).trim()
         buildConfigField("String", "CATALOG_SIGNING_PUBLIC_KEY_B64", "\"$catalogPublicKeyB64\"")
@@ -126,18 +129,11 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
-
-    sourceSets {
-        getByName("androidTest").assets.srcDir("$projectDir/schemas")
-    }
-}
-
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:database"))
     implementation(project(":core:scanner"))
     "fdroidImplementation"(project(":integration:zxing"))
     "playImplementation"(project(":integration:mlkit"))
@@ -164,11 +160,6 @@ dependencies {
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.androidx.hilt.work)
     ksp(libs.androidx.hilt.compiler)
-
-    // Room
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
 
     // DataStore
     implementation(libs.androidx.datastore.preferences)

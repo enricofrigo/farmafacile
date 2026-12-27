@@ -9,7 +9,10 @@ import eu.frigo.farmafacile.core.utils.EffectiveExpiryResult
 import eu.frigo.farmafacile.core.utils.ExpiryStatus
 import eu.frigo.farmafacile.core.utils.ExpiryUrgencyLevel
 import eu.frigo.farmafacile.domain.model.MedicineList
+import eu.frigo.farmafacile.domain.model.SyncProgress
 import eu.frigo.farmafacile.domain.model.UserMedicine
+import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
+import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.MedicineListRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
@@ -61,6 +64,12 @@ data class ListDetailUiState(
     val searchQuery: String = "",
     val activeFilter: FilterUrgency = FilterUrgency.ALL,
     val isLoading: Boolean = false,
+    val isCatalogNeverDownloaded: Boolean = false,
+    val isCatalogBannerDismissed: Boolean = false,
+    val isCatalogOutdated: Boolean = false,
+    val isCatalogSyncing: Boolean = false,
+    val catalogSyncProgress: SyncProgress? = null,
+    val catalogSyncStageLabel: String = "",
     val paoRecalculationEnabled: Boolean = true,
     val defaultPaoDays: Int = SettingsRepository.DEFAULT_PAO_DAYS,
     val pendingOpenMedicine: UserMedicine? = null,
@@ -73,6 +82,8 @@ class ListDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val listRepository: MedicineListRepository,
     private val userMedicineRepository: UserMedicineRepository,
+    private val aifaCatalogRepository: AifaCatalogRepository,
+    private val medicalDeviceRepository: MedicalDeviceRepository,
     private val settingsRepository: SettingsRepository,
     private val reminderScheduler: ReminderScheduler,
     private val clock: Clock
@@ -86,6 +97,9 @@ class ListDetailViewModel @Inject constructor(
     private val _pendingOpenMedicine = MutableStateFlow<UserMedicine?>(null)
     private val _recentlyDeletedMedicine = MutableStateFlow<UserMedicine?>(null)
     private val _errorMessage = MutableStateFlow<String?>(null)
+    private val _isCatalogSyncing = MutableStateFlow(false)
+    private val _catalogSyncProgress = MutableStateFlow<SyncProgress?>(null)
+    private val _catalogSyncStageLabel = MutableStateFlow("")
 
     val uiState: StateFlow<ListDetailUiState> = combine(
         _currentList,
@@ -96,7 +110,13 @@ class ListDetailViewModel @Inject constructor(
         _errorMessage,
         settingsRepository.isPaoRecalculationEnabled(),
         settingsRepository.getDefaultPaoDays(),
-        _pendingOpenMedicine
+        _pendingOpenMedicine,
+        aifaCatalogRepository.getCatalogLastUpdatedTimestamp(),
+        medicalDeviceRepository.getDevicesLastUpdatedTimestamp(),
+        settingsRepository.isCatalogBannerDismissed(),
+        _isCatalogSyncing,
+        _catalogSyncProgress,
+        _catalogSyncStageLabel
     ) { params ->
         val currentList = params[0] as? MedicineList
         @Suppress("UNCHECKED_CAST")
@@ -108,7 +128,19 @@ class ListDetailViewModel @Inject constructor(
         val paoEnabled = params[6] as Boolean
         val defaultPaoDays = params[7] as Int
         val pendingOpen = params[8] as? UserMedicine
+        val aifaLastUpdated = params[9] as? Long
+        val devicesLastUpdated = params[10] as? Long
+        val bannerDismissed = params[11] as Boolean
+        val isSyncing = params[12] as Boolean
+        val syncProgress = params[13] as? SyncProgress
+        val syncStageLabel = params[14] as String
         val today = LocalDate.now(clock)
+
+        val neverDownloaded = aifaLastUpdated == null && devicesLastUpdated == null
+        val outdatedThresholdMs = 100L * 24 * 60 * 60 * 1000
+        val nowMillis = clock.millis()
+        val aifaOutdated = aifaLastUpdated != null && (nowMillis - aifaLastUpdated > outdatedThresholdMs)
+        val devicesOutdated = devicesLastUpdated != null && (nowMillis - devicesLastUpdated > outdatedThresholdMs)
 
         val items = medicines.map { med ->
             val effective = EffectiveExpiryCalculator.calculate(
@@ -150,6 +182,12 @@ class ListDetailViewModel @Inject constructor(
             filteredMedicines = filtered,
             searchQuery = query,
             activeFilter = filter,
+            isCatalogNeverDownloaded = neverDownloaded,
+            isCatalogBannerDismissed = bannerDismissed,
+            isCatalogOutdated = aifaOutdated || devicesOutdated,
+            isCatalogSyncing = isSyncing,
+            catalogSyncProgress = syncProgress,
+            catalogSyncStageLabel = syncStageLabel,
             paoRecalculationEnabled = paoEnabled,
             defaultPaoDays = defaultPaoDays,
             pendingOpenMedicine = pendingOpen,
@@ -160,6 +198,43 @@ class ListDetailViewModel @Inject constructor(
 
     init {
         loadListDetails()
+    }
+
+    fun dismissCatalogBanner() {
+        viewModelScope.launch {
+            settingsRepository.setCatalogBannerDismissed(true)
+        }
+    }
+
+    fun syncCatalogNow() {
+        if (_isCatalogSyncing.value) return
+        viewModelScope.launch {
+            _isCatalogSyncing.value = true
+            _catalogSyncProgress.value = null
+            _catalogSyncStageLabel.value = "Aggiornamento AIFA..."
+
+            val aifaResult = aifaCatalogRepository.syncCatalog { progress ->
+                _catalogSyncProgress.value = progress
+                _catalogSyncStageLabel.value = "Farmaci AIFA"
+            }
+
+            _catalogSyncProgress.value = null
+            _catalogSyncStageLabel.value = "Dispositivi Medici..."
+            val devicesResult = medicalDeviceRepository.syncMedicalDevices { progress ->
+                _catalogSyncProgress.value = progress
+                _catalogSyncStageLabel.value = "Dispositivi Medici"
+            }
+
+            val hasError = aifaResult.isFailure || devicesResult.isFailure
+            val errorMsg = aifaResult.exceptionOrNull()?.message ?: devicesResult.exceptionOrNull()?.message
+
+            _isCatalogSyncing.value = false
+            _catalogSyncProgress.value = null
+            _catalogSyncStageLabel.value = ""
+            if (hasError) {
+                _errorMessage.value = errorMsg
+            }
+        }
     }
 
     private fun loadListDetails() {

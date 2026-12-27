@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.frigo.farmafacile.R
 import eu.frigo.farmafacile.domain.model.MedicineList
-import eu.frigo.farmafacile.domain.model.SyncProgress
+import eu.frigo.farmafacile.presentation.components.CatalogStatusBanners
 import eu.frigo.farmafacile.presentation.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,206 +65,16 @@ fun ListsScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Optional Opt-In Catalog Info Banner (when never downloaded and not dismissed)
-            if (state.isCatalogNeverDownloaded && !state.isCatalogBannerDismissed && !state.isCatalogSyncing) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.CloudDownload,
-                                contentDescription = "Cataloghi offline",
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.lists_banner_optin_title),
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                                Text(
-                                    text = stringResource(R.string.lists_banner_optin_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(onClick = { viewModel.dismissCatalogBanner() }) {
-                                Text(stringResource(R.string.action_dismiss))
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(onClick = { viewModel.syncCatalogNow() }) {
-                                Text(stringResource(R.string.lists_banner_download_now))
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Outdated Catalog Warning & Live Sync Progress Card
-            if (state.isCatalogOutdated || state.isCatalogSyncing) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = ExpiryWarningAmberContainer)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.Warning,
-                                contentDescription = "Attenzione",
-                                tint = ExpiryWarningAmber,
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (state.isCatalogSyncing) "Aggiornamento in corso..." else "Cataloghi non aggiornati",
-                                    fontWeight = FontWeight.Bold,
-                                    color = ExpiryWarningAmberText
-                                )
-                                Text(
-                                    text = if (state.isCatalogSyncing)
-                                        "Elaborazione: ${state.catalogSyncStageLabel}"
-                                    else
-                                        "I dati AIFA / Dispositivi Medici non sono aggiornati da oltre 45 giorni.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ExpiryWarningAmberText
-                                )
-                            }
-                            if (!state.isCatalogSyncing) {
-                                TextButton(onClick = { viewModel.syncCatalogNow() }) {
-                                    Text("Aggiorna", fontWeight = FontWeight.Bold,
-                                        color = ExpiryWarningAmberText)
-                                }
-                            }
-                        }
-
-                        if (state.isCatalogSyncing) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            when (val prog = state.catalogSyncProgress) {
-                                is SyncProgress.Downloading -> {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "📥 Download: ${prog.downloadedMb} / ${prog.totalMb} MB",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = ExpiryWarningAmberText
-                                        )
-                                        Text(
-                                            text = "${prog.percentageInt}%",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = ExpiryWarningAmberText
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    LinearProgressIndicator(
-                                        progress = { prog.progressFraction },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp),
-                                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                }
-
-                                is SyncProgress.Verifying -> {
-                                    Text(
-                                        text = stringResource(R.string.settings_catalog_verifying),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = ExpiryWarningAmberText
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    LinearProgressIndicator(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp),
-                                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                }
-
-                                is SyncProgress.Importing -> {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "⚙️ Caricamento DB: ${prog.formattedImportedCount} record",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = ExpiryWarningAmberText
-                                        )
-                                        prog.percentageInt?.let { pct ->
-                                            Text(
-                                                text = "$pct%",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    val frac = prog.progressFraction
-                                    if (frac != null) {
-                                        LinearProgressIndicator(
-                                            progress = { frac },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(6.dp),
-                                            trackColor = MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                    } else {
-                                        LinearProgressIndicator(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(6.dp),
-                                            trackColor = MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                    }
-                                }
-
-                                null -> {
-                                    LinearProgressIndicator(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp),
-                                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            CatalogStatusBanners(
+                isCatalogNeverDownloaded = state.isCatalogNeverDownloaded,
+                isCatalogBannerDismissed = state.isCatalogBannerDismissed,
+                isCatalogOutdated = state.isCatalogOutdated,
+                isCatalogSyncing = state.isCatalogSyncing,
+                catalogSyncProgress = state.catalogSyncProgress,
+                catalogSyncStageLabel = state.catalogSyncStageLabel,
+                onDismissBanner = { viewModel.dismissCatalogBanner() },
+                onSyncNow = { viewModel.syncCatalogNow() }
+            )
 
             if (state.isLoading) {
                 Box(

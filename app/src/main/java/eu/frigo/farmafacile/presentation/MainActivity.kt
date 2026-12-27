@@ -22,8 +22,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
+import eu.frigo.farmafacile.data.repository.DefaultListInitializer
 import eu.frigo.farmafacile.domain.model.ThemeMode
-import eu.frigo.farmafacile.domain.repository.MedicineListRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.presentation.navigation.FarmaFacileNavGraph
 import eu.frigo.farmafacile.presentation.navigation.Screen
@@ -38,7 +38,7 @@ class MainActivity : AppCompatActivity() {
     lateinit var settingsRepository: SettingsRepository
 
     @Inject
-    lateinit var medicineListRepository: MedicineListRepository
+    lateinit var defaultListInitializer: DefaultListInitializer
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -68,13 +68,11 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.DARK -> true
             }
 
-            // Resolve start destination BEFORE mounting NavHost to avoid empty-list / lists-screen flash
+            // Ensure first-launch default list exists and resolve start destination BEFORE mounting NavHost
             var startDestination by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(Unit) {
-                val defaultListId = settingsRepository.getDefaultListId().first()
-                startDestination = if (!defaultListId.isNullOrBlank() &&
-                    medicineListRepository.getListById(defaultListId) != null
-                ) {
+                val defaultListId = defaultListInitializer.ensureInitializedAndResolveDefaultListId()
+                startDestination = if (defaultListId != null) {
                     Screen.ListDetail.createRoute(defaultListId)
                 } else {
                     Screen.Lists.route

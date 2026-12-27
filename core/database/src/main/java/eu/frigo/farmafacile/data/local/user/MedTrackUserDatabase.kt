@@ -22,6 +22,7 @@ abstract class MedTrackUserDatabase : RoomDatabase() {
     abstract fun syncLogDao(): SyncLogDao
 
     companion object {
+        const val DB_NAME = "medtrack_user.db"
         const val DB_VERSION = 4
 
         val MIGRATION_1_2 = object : Migration(1, 2) {

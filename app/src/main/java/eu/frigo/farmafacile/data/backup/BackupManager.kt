@@ -2,9 +2,10 @@ package eu.frigo.farmafacile.data.backup
 
 import android.content.Context
 import android.net.Uri
-import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import eu.frigo.farmafacile.data.local.user.MedTrackUserDatabase
+import eu.frigo.farmafacile.data.local.user.RoomUserDatabaseTransactionRunner
+import eu.frigo.farmafacile.data.local.user.UserDatabaseTransactionRunner
 import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import kotlinx.coroutines.CoroutineDispatcher
@@ -21,9 +22,22 @@ import javax.inject.Singleton
 class BackupManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val userDatabase: MedTrackUserDatabase,
+    private val transactionRunner: UserDatabaseTransactionRunner,
     private val reminderScheduler: ReminderScheduler,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
+    constructor(
+        context: Context,
+        userDatabase: MedTrackUserDatabase,
+        reminderScheduler: ReminderScheduler,
+        ioDispatcher: CoroutineDispatcher
+    ) : this(
+        context = context,
+        userDatabase = userDatabase,
+        transactionRunner = RoomUserDatabaseTransactionRunner(userDatabase),
+        reminderScheduler = reminderScheduler,
+        ioDispatcher = ioDispatcher
+    )
 
     suspend fun exportToJson(): String = withContext(ioDispatcher) {
         val lists = userDatabase.medicineListDao().getAllListsSync()
@@ -76,7 +90,7 @@ class BackupManager @Inject constructor(
             return@withContext Result.failure(it)
         }
         runCatching {
-            userDatabase.withTransaction {
+            transactionRunner.runInTransaction {
                 userDatabase.doseLogDao().clearAll()
                 userDatabase.userMedicineDao().clearAll()
                 userDatabase.medicineListDao().clearAll()

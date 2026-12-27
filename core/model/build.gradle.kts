@@ -15,7 +15,7 @@ kotlin {
 
 dependencies {
     api(libs.kotlinx.coroutines.core)
-    implementation(libs.javax.inject)
+    api(libs.javax.inject)
 
     testImplementation(libs.junit)
 }

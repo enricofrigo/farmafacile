@@ -96,6 +96,11 @@
     <string name="pao_split_open_all">Segna tutte (%1$d)</string>
 
     <string name="settings_section_catalogs">Cataloghi Offline (AIFA e RDM)</string>
+    <string name="catalog_banner_outdated_title">Cataloghi non aggiornati</string>
+    <string name="catalog_banner_outdated_desc">I dati AIFA / Dispositivi Medici non sono aggiornati da oltre 100 giorni.</string>
+    <string name="catalog_banner_syncing_title">Aggiornamento in corso...</string>
+    <string name="catalog_banner_syncing_stage">Elaborazione: %1$s</string>
+    <string name="catalog_banner_update_action">Aggiorna</string>
     <string name="settings_never_synced">Mai sincronizzato</string>
     <string name="settings_aifa_last_update">Ultimo aggiornamento AIFA:</string>
     <string name="settings_records_count">%1$d record</string>

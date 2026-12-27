@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.frigo.farmafacile.R
 import eu.frigo.farmafacile.core.utils.ExpiryUrgencyLevel
 import eu.frigo.farmafacile.domain.model.UserMedicine
+import eu.frigo.farmafacile.presentation.components.CatalogStatusBanners
 import eu.frigo.farmafacile.presentation.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,6 +113,17 @@ fun ListDetailScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            CatalogStatusBanners(
+                isCatalogNeverDownloaded = state.isCatalogNeverDownloaded,
+                isCatalogBannerDismissed = state.isCatalogBannerDismissed,
+                isCatalogOutdated = state.isCatalogOutdated,
+                isCatalogSyncing = state.isCatalogSyncing,
+                catalogSyncProgress = state.catalogSyncProgress,
+                catalogSyncStageLabel = state.catalogSyncStageLabel,
+                onDismissBanner = { viewModel.dismissCatalogBanner() },
+                onSyncNow = { viewModel.syncCatalogNow() }
+            )
+
             // Search Bar
             OutlinedTextField(
                 value = state.searchQuery,
@@ -289,6 +301,19 @@ fun ListDetailScreen(
             dismissButton = {
                 TextButton(onClick = { pendingExternalSearch = null }) {
                     Text("Annulla")
+                }
+            }
+        )
+    }
+
+    state.errorMessage?.let { err ->
+        AlertDialog(
+            onDismissRequest = { viewModel.clearError() },
+            title = { Text(stringResource(R.string.title_error)) },
+            text = { Text(err) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.clearError() }) {
+                    Text(stringResource(R.string.action_ok))
                 }
             }
         )

@@ -152,14 +152,19 @@ class ListsViewModel @Inject constructor(
             if (alreadyInitialized) return@launch
 
             val existingLists = listRepository.getAllLists().first()
-            if (existingLists.isEmpty()) {
-                listRepository.insertOrUpdateList(
-                    MedicineList(
-                        id = UUID.randomUUID().toString(),
-                        name = "Casa",
-                        description = "Armadietto farmaci principale"
-                    )
+            val targetList = if (existingLists.isEmpty()) {
+                val created = MedicineList(
+                    id = UUID.randomUUID().toString(),
+                    name = "Casa",
+                    description = "Armadietto farmaci principale"
                 )
+                listRepository.insertOrUpdateList(created)
+                created
+            } else {
+                existingLists.first()
+            }
+            if (settingsRepository.getDefaultListId().first().isNullOrBlank()) {
+                settingsRepository.setDefaultListId(targetList.id)
             }
             settingsRepository.setDefaultListInitialized(true)
         }

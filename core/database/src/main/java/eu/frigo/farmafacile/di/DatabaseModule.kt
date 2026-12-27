@@ -7,7 +7,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import eu.frigo.farmafacile.data.backup.PreMigrationBackupHelper
 import eu.frigo.farmafacile.data.local.aifa.AifaCatalogDatabase
 import eu.frigo.farmafacile.data.local.aifa.AifaMedicineDao
 import eu.frigo.farmafacile.data.local.aifa.CatalogMetadataDao
@@ -15,6 +14,7 @@ import eu.frigo.farmafacile.data.local.aifa.MedicalDeviceDao
 import eu.frigo.farmafacile.data.local.user.DoseLogDao
 import eu.frigo.farmafacile.data.local.user.MedTrackUserDatabase
 import eu.frigo.farmafacile.data.local.user.MedicineListDao
+import eu.frigo.farmafacile.data.local.user.PreMigrationBackupHook
 import eu.frigo.farmafacile.data.local.user.SyncLogDao
 import eu.frigo.farmafacile.data.local.user.UserMedicineDao
 import javax.inject.Singleton
@@ -39,16 +39,18 @@ object DatabaseModule {
 
     @Provides
     @Singleton
-    fun provideMedTrackUserDatabase(@ApplicationContext context: Context): MedTrackUserDatabase {
-        PreMigrationBackupHelper.snapshotIfUpgradeNeeded(
-            context = context,
-            dbName = "medtrack_user.db",
+    fun provideMedTrackUserDatabase(
+        @ApplicationContext context: Context,
+        preMigrationBackupHook: PreMigrationBackupHook
+    ): MedTrackUserDatabase {
+        preMigrationBackupHook.snapshotIfUpgradeNeeded(
+            dbName = MedTrackUserDatabase.DB_NAME,
             targetVersion = MedTrackUserDatabase.DB_VERSION
         )
         return Room.databaseBuilder(
             context,
             MedTrackUserDatabase::class.java,
-            "medtrack_user.db"
+            MedTrackUserDatabase.DB_NAME
         )
             .addMigrations(*MedTrackUserDatabase.ALL_MIGRATIONS)
             .build()

@@ -96,6 +96,11 @@
     <string name="pao_split_open_all">Mark all (%1$d)</string>
 
     <string name="settings_section_catalogs">Offline Catalogs (AIFA &amp; RDM)</string>
+    <string name="catalog_banner_outdated_title">Catalogs out of date</string>
+    <string name="catalog_banner_outdated_desc">AIFA / Medical Devices catalogs have not been updated in over 100 days.</string>
+    <string name="catalog_banner_syncing_title">Updating catalogs...</string>
+    <string name="catalog_banner_syncing_stage">Processing: %1$s</string>
+    <string name="catalog_banner_update_action">Update</string>
     <string name="settings_never_synced">Never synced</string>
     <string name="settings_aifa_last_update">Last AIFA update:</string>
     <string name="settings_records_count">%1$d records</string>

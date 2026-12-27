@@ -106,8 +106,9 @@ class AifaCatalogRepositoryImpl @Inject constructor(
                     artifact = artifact,
                     metadataKey = METADATA_KEY_LAST_UPDATED,
                     previousCount = previousCount
-                )
-                onProgress?.invoke(SyncProgress.Importing(importedCount, importedCount))
+                ) { imported, total ->
+                    onProgress?.invoke(SyncProgress.Importing(imported, total))
+                }
                 importedCount
             } finally {
                 downloadedArchive?.delete()

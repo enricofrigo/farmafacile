@@ -4,10 +4,14 @@ import androidx.lifecycle.SavedStateHandle
 import eu.frigo.farmafacile.domain.model.DosageSchedule
 import eu.frigo.farmafacile.domain.model.MedicineList
 import eu.frigo.farmafacile.domain.model.UserMedicine
+import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
+import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.MedicineListRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.repository.UserMedicineRepository
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -43,9 +47,13 @@ class ListDetailViewModelTest {
     )
     private lateinit var listRepository: MedicineListRepository
     private lateinit var userMedicineRepository: UserMedicineRepository
+    private lateinit var aifaCatalogRepository: AifaCatalogRepository
+    private lateinit var medicalDeviceRepository: MedicalDeviceRepository
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var reminderScheduler: ReminderScheduler
     private lateinit var viewModel: ListDetailViewModel
+    private val aifaLastUpdatedFlow = MutableStateFlow<Long?>(null)
+    private val devicesLastUpdatedFlow = MutableStateFlow<Long?>(null)
 
     private val sampleMedicine = UserMedicine(
         id = "med-1",
@@ -62,11 +70,16 @@ class ListDetailViewModelTest {
         Dispatchers.setMain(testDispatcher)
         listRepository = mockk(relaxed = true)
         userMedicineRepository = mockk(relaxed = true)
+        aifaCatalogRepository = mockk(relaxed = true)
+        medicalDeviceRepository = mockk(relaxed = true)
         settingsRepository = mockk(relaxed = true)
         reminderScheduler = mockk(relaxed = true)
 
         coEvery { listRepository.getListById("list-1") } returns MedicineList(id = "list-1", name = "Casa")
         every { userMedicineRepository.getMedicinesByList("list-1") } returns flowOf(listOf(sampleMedicine))
+        every { aifaCatalogRepository.getCatalogLastUpdatedTimestamp() } returns aifaLastUpdatedFlow
+        every { medicalDeviceRepository.getDevicesLastUpdatedTimestamp() } returns devicesLastUpdatedFlow
+        every { settingsRepository.isCatalogBannerDismissed() } returns flowOf(false)
         every { settingsRepository.isPaoRecalculationEnabled() } returns flowOf(true)
         every { settingsRepository.getDefaultPaoDays() } returns flowOf(45)
 
@@ -74,6 +87,8 @@ class ListDetailViewModelTest {
             savedStateHandle = SavedStateHandle(mapOf("listId" to "list-1")),
             listRepository = listRepository,
             userMedicineRepository = userMedicineRepository,
+            aifaCatalogRepository = aifaCatalogRepository,
+            medicalDeviceRepository = medicalDeviceRepository,
             settingsRepository = settingsRepository,
             reminderScheduler = reminderScheduler,
             clock = fixedClock
@@ -192,4 +207,31 @@ class ListDetailViewModelTest {
             coVerify(exactly = 1) { reminderScheduler.syncMedicineReminders(closed.id) }
             coVerify(exactly = 1) { reminderScheduler.syncMedicineReminders(opened.id) }
         }
+
+    @Test
+    fun `exposes catalog never-downloaded and outdated warning flags inside ListDetailViewModel`() = runTest(testDispatcher) {
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        // Initially both timestamps are null -> never downloaded, not outdated
+        assertEquals(true, viewModel.uiState.value.isCatalogNeverDownloaded)
+        assertEquals(false, viewModel.uiState.value.isCatalogOutdated)
+
+        // Catalog updated 105 days before fixedClock -> outdated warning shown
+        aifaLastUpdatedFlow.value = fixedClock.millis() - (105L * 24 * 60 * 60 * 1000)
+        advanceUntilIdle()
+        assertEquals(false, viewModel.uiState.value.isCatalogNeverDownloaded)
+        assertEquals(true, viewModel.uiState.value.isCatalogOutdated)
+
+        // Freshly updated catalog -> no warning
+        aifaLastUpdatedFlow.value = fixedClock.millis() - (10L * 24 * 60 * 60 * 1000)
+        advanceUntilIdle()
+        assertEquals(false, viewModel.uiState.value.isCatalogOutdated)
+
+        viewModel.dismissCatalogBanner()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { settingsRepository.setCatalogBannerDismissed(true) }
+
+        collectJob.cancel()
+    }
 }
