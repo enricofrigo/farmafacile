@@ -1,10 +1,10 @@
 package eu.frigo.farmafacile.domain.scheduler
 
 /**
- * Domain abstraction for opt-in periodic synchronization of public offline catalogs (AIFA / RDM).
+ * Domain abstraction for opt-in quarterly synchronization of public offline catalogs (AIFA / RDM).
  * Automatic background network synchronization must remain disabled until the user explicitly opts in.
  */
 interface CatalogSyncScheduler {
-    fun scheduleMonthlySync()
-    fun cancelMonthlySync()
+    fun scheduleQuarterlySync()
+    fun cancelQuarterlySync()
 }

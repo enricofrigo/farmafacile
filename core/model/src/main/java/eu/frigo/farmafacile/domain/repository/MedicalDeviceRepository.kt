@@ -11,6 +11,7 @@ interface MedicalDeviceRepository {
     suspend fun searchDevices(query: String, limit: Int = 50): List<MedicalDevice>
     fun getDevicesTotalCount(): Flow<Int>
     fun getDevicesLastUpdatedTimestamp(): Flow<Long?>
+    fun getDevicesVersion(): Flow<String?>
     suspend fun syncMedicalDevices(onProgress: ((progress: SyncProgress) -> Unit)? = null): Result<Int>
-    suspend fun isDevicesOutdated(maxAgeDays: Long = 45): Boolean
+    suspend fun isDevicesOutdated(maxAgeDays: Long = 100): Boolean
 }

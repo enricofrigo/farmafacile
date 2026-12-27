@@ -5,59 +5,97 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import eu.frigo.farmafacile.domain.model.AifaMedicine
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface AifaMedicineDao {
 
-    @Query("SELECT * FROM aifa_medicines WHERE aic = :aic LIMIT 1")
-    suspend fun getByAic(aic: String): AifaMedicineEntity?
-
-    @Query("SELECT * FROM aifa_medicines WHERE aic LIKE :aic6 || '%' ORDER BY aic ASC LIMIT 1")
-    suspend fun getByAic6Prefix(aic6: String): AifaMedicineEntity?
-
-    @Query("""
-        SELECT * FROM aifa_medicines 
-        WHERE denominazione LIKE '%' || :query || '%' 
-           OR principioAttivo LIKE '%' || :query || '%' 
-           OR aic LIKE '%' || :query || '%' 
-        LIMIT :limit
-    """)
-    suspend fun searchMedicines(query: String, limit: Int = 50): List<AifaMedicineEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertBatch(medicines: List<AifaMedicineEntity>)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertStagingBatch(medicines: List<AifaMedicineStagingEntity>)
-
-    @Query("DELETE FROM aifa_medicines_staging")
-    suspend fun clearStaging()
+    @Query(
+        """
+        SELECT p.aic, d.denominazione, p.descrizione, d.principioAttivo, d.ditta,
+               p.forma, d.codiceAtc, d.linkBugiardino, d.linkRcp,
+               p.statoAmministrativo, p.fornitura
+        FROM aifa_packages p
+        INNER JOIN aifa_drugs d ON p.codFarmaco = d.codFarmaco
+        WHERE p.aic = :aic
+        LIMIT 1
+        """
+    )
+    suspend fun getByAic(aic: String): AifaMedicineTuple?
 
     @Query(
         """
-        INSERT OR REPLACE INTO aifa_medicines
-            (aic, denominazione, descrizione, principioAttivo, ditta, forma, codiceAtc, linkBugiardino, linkRcp, statoAmministrativo, fornitura)
-        SELECT
-            aic, denominazione, descrizione, principioAttivo, ditta, forma, codiceAtc, linkBugiardino, linkRcp, statoAmministrativo, fornitura
-        FROM aifa_medicines_staging
+        SELECT p.aic, d.denominazione, p.descrizione, d.principioAttivo, d.ditta,
+               p.forma, d.codiceAtc, d.linkBugiardino, d.linkRcp,
+               p.statoAmministrativo, p.fornitura
+        FROM aifa_packages p
+        INNER JOIN aifa_drugs d ON p.codFarmaco = d.codFarmaco
+        WHERE p.codFarmaco = :aic6
+        ORDER BY p.aic ASC
+        LIMIT 1
         """
     )
-    suspend fun copyStagingToLive()
+    suspend fun getByAic6Prefix(aic6: String): AifaMedicineTuple?
+
+    @Query(
+        """
+        SELECT p.aic, d.denominazione, p.descrizione, d.principioAttivo, d.ditta,
+               p.forma, d.codiceAtc, d.linkBugiardino, d.linkRcp,
+               p.statoAmministrativo, p.fornitura
+        FROM aifa_packages p
+        INNER JOIN aifa_drugs d ON p.codFarmaco = d.codFarmaco
+        WHERE d.denominazione LIKE '%' || :query || '%'
+           OR d.principioAttivo LIKE '%' || :query || '%'
+           OR p.aic LIKE '%' || :query || '%'
+        LIMIT :limit
+        """
+    )
+    suspend fun searchMedicines(query: String, limit: Int = 50): List<AifaMedicineTuple>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDrugs(drugs: List<AifaDrugEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPackages(packages: List<AifaPackageEntity>)
 
     @Transaction
-    suspend fun swapStagingToLive() {
-        clearCatalog()
-        copyStagingToLive()
-        clearStaging()
+    suspend fun upsertMedicines(medicines: List<AifaMedicine>) {
+        if (medicines.isEmpty()) return
+        val drugs = LinkedHashMap<String, AifaDrugEntity>()
+        val packages = ArrayList<AifaPackageEntity>(medicines.size)
+        for (med in medicines) {
+            val normalizedAic = med.aic.trim().padStart(9, '0')
+            val codFarmaco = normalizedAic.take(6)
+            if (codFarmaco !in drugs) {
+                drugs[codFarmaco] = AifaDrugEntity(
+                    codFarmaco = codFarmaco,
+                    denominazione = med.denominazione,
+                    principioAttivo = med.principioAttivo,
+                    ditta = med.ditta,
+                    codiceAtc = med.codiceAtc,
+                    linkBugiardino = med.linkBugiardino,
+                    linkRcp = med.linkRcp
+                )
+            }
+            packages.add(
+                AifaPackageEntity(
+                    aic = normalizedAic,
+                    codFarmaco = codFarmaco,
+                    descrizione = med.descrizione,
+                    forma = med.forma,
+                    statoAmministrativo = med.statoAmministrativo,
+                    fornitura = med.fornitura
+                )
+            )
+        }
+        insertDrugs(drugs.values.toList())
+        insertPackages(packages)
     }
 
-    @Query("DELETE FROM aifa_medicines")
-    suspend fun clearCatalog()
-
-    @Query("SELECT COUNT(*) FROM aifa_medicines")
+    @Query("SELECT COUNT(*) FROM aifa_packages")
     fun count(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM aifa_medicines")
+    @Query("SELECT COUNT(*) FROM aifa_packages")
     suspend fun countSync(): Int
 }

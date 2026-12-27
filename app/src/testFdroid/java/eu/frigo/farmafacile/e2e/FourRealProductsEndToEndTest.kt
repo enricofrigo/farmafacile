@@ -8,18 +8,16 @@ import com.google.gson.Gson
 import eu.frigo.farmafacile.core.barcode.PharmaBarcodeClassifier
 import eu.frigo.farmafacile.core.gs1.Gs1DataMatrixParser
 import eu.frigo.farmafacile.data.local.aifa.AifaCatalogDatabase
-import eu.frigo.farmafacile.data.local.aifa.AifaMedicineEntity
-import eu.frigo.farmafacile.data.local.aifa.MedicalDeviceEntity
+import eu.frigo.farmafacile.data.local.aifa.SqliteSnapshotImporter
 import eu.frigo.farmafacile.data.local.user.MedTrackUserDatabase
 import eu.frigo.farmafacile.data.local.user.MedicineListEntity
 import eu.frigo.farmafacile.data.remote.ResilientFileDownloader
-import eu.frigo.farmafacile.data.remote.aifa.AifaCsvStreamingParser
-import eu.frigo.farmafacile.data.remote.aifa.AifaRemoteDataSource
-import eu.frigo.farmafacile.data.remote.aifa.MedicalDeviceRemoteDataSource
-import eu.frigo.farmafacile.data.remote.aifa.MedicalDeviceZipStreamingParser
+import eu.frigo.farmafacile.data.remote.catalog.CatalogSnapshotRemoteDataSource
 import eu.frigo.farmafacile.data.repository.AifaCatalogRepositoryImpl
 import eu.frigo.farmafacile.data.repository.MedicalDeviceRepositoryImpl
 import eu.frigo.farmafacile.data.repository.UserMedicineRepositoryImpl
+import eu.frigo.farmafacile.domain.model.AifaMedicine
+import eu.frigo.farmafacile.domain.model.MedicalDevice
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import eu.frigo.farmafacile.integration.zxing.ZxingBarcodeFrameAnalyzerFactory
 import eu.frigo.farmafacile.integration.zxing.ZxingImageBarcodeDecoder
@@ -92,18 +90,20 @@ class FourRealProductsEndToEndTest {
 
         val client = OkHttpClient()
         val downloader = ResilientFileDownloader(client)
+        val snapshotRemote = CatalogSnapshotRemoteDataSource(context, client, downloader, Gson())
+        val snapshotImporter = SqliteSnapshotImporter(context, aifaDb)
         aifaRepo = AifaCatalogRepositoryImpl(
             aifaMedicineDao = aifaDb.aifaMedicineDao(),
             catalogMetadataDao = aifaDb.catalogMetadataDao(),
-            remoteDataSource = AifaRemoteDataSource(context, downloader),
-            csvParser = AifaCsvStreamingParser(),
+            remoteDataSource = snapshotRemote,
+            snapshotImporter = snapshotImporter,
             ioDispatcher = Dispatchers.Unconfined
         )
         deviceRepo = MedicalDeviceRepositoryImpl(
             medicalDeviceDao = aifaDb.medicalDeviceDao(),
             catalogMetadataDao = aifaDb.catalogMetadataDao(),
-            remoteDataSource = MedicalDeviceRemoteDataSource(context, downloader, client),
-            zipStreamingParser = MedicalDeviceZipStreamingParser(),
+            remoteDataSource = snapshotRemote,
+            snapshotImporter = snapshotImporter,
             ioDispatcher = Dispatchers.Unconfined
         )
         userMedRepo = UserMedicineRepositoryImpl(userDb.userMedicineDao(), Gson(), Dispatchers.Unconfined)
@@ -113,9 +113,9 @@ class FourRealProductsEndToEndTest {
                 MedicineListEntity("home", "Casa", null, false, null, null, 1000L, 1000L)
             )
             // Seed official AIFA entries for Lasonil and Plasil
-            aifaDb.aifaMedicineDao().insertBatch(
+            aifaDb.aifaMedicineDao().upsertMedicines(
                 listOf(
-                    AifaMedicineEntity(
+                    AifaMedicine(
                         aic = "042154017",
                         denominazione = "LASONIL ANTIDOLORE",
                         descrizione = "10% GEL TUBO 50 G",
@@ -128,7 +128,7 @@ class FourRealProductsEndToEndTest {
                         statoAmministrativo = "Autorizzata",
                         fornitura = "OTC"
                     ),
-                    AifaMedicineEntity(
+                    AifaMedicine(
                         aic = "020766022",
                         denominazione = "PLASIL",
                         descrizione = "10 MG/10 ML SCIROPPO FLACONE 120 ML",
@@ -144,9 +144,9 @@ class FourRealProductsEndToEndTest {
                 )
             )
             // Seed realistic RDM entries for Aboca GrinTuss & Golamir (using manufacturer REF codes as in real RDM!)
-            aifaDb.medicalDeviceDao().insertBatch(
+            aifaDb.medicalDeviceDao().upsertDevices(
                 listOf(
-                    MedicalDeviceEntity(
+                    MedicalDevice(
                         rdmId = "1465123",
                         denominazioneCommerciale = "GRINTUSS ADULTI SCIROPPO",
                         fabbricante = "ABOCA S.P.A. SOCIETA' AGRICOLA",
@@ -156,7 +156,7 @@ class FourRealProductsEndToEndTest {
                         tipologiaDm = "DM",
                         isIscrittoRepertorio = true
                     ),
-                    MedicalDeviceEntity(
+                    MedicalDevice(
                         rdmId = "1742089",
                         denominazioneCommerciale = "GOLAMIR 2ACT COMPRESSE",
                         fabbricante = "ABOCA S.P.A. SOCIETA' AGRICOLA",

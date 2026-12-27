@@ -9,13 +9,16 @@ import com.google.gson.Gson
 import eu.frigo.farmafacile.core.barcode.PharmaBarcodeClassifier
 import eu.frigo.farmafacile.core.gs1.Gs1DataMatrixParser
 import eu.frigo.farmafacile.data.local.aifa.AifaCatalogDatabase
-import eu.frigo.farmafacile.data.local.aifa.AifaMedicineEntity
+import eu.frigo.farmafacile.data.local.aifa.SqliteSnapshotImporter
 import eu.frigo.farmafacile.data.local.user.MedTrackUserDatabase
 import eu.frigo.farmafacile.data.local.user.MedicineListEntity
+import eu.frigo.farmafacile.data.remote.ResilientFileDownloader
+import eu.frigo.farmafacile.data.remote.catalog.CatalogSnapshotRemoteDataSource
 import eu.frigo.farmafacile.data.repository.AifaCatalogRepositoryImpl
 import eu.frigo.farmafacile.data.repository.MedicalDeviceRepositoryImpl
 import eu.frigo.farmafacile.data.repository.MedicineListRepositoryImpl
 import eu.frigo.farmafacile.data.repository.UserMedicineRepositoryImpl
+import eu.frigo.farmafacile.domain.model.AifaMedicine
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import eu.frigo.farmafacile.presentation.screens.detail.FilterUrgency
 import eu.frigo.farmafacile.presentation.screens.detail.ListDetailViewModel
@@ -81,9 +84,9 @@ class MedicineScanAndPaoE2ETest {
                     updatedAt = 1000L
                 )
             )
-            aifaDb.aifaMedicineDao().insertBatch(
+            aifaDb.aifaMedicineDao().upsertMedicines(
                 listOf(
-                    AifaMedicineEntity(
+                    AifaMedicine(
                         aic = "012745028",
                         denominazione = "TACHIPIRINA 500 MG",
                         descrizione = "20 COMPRESSE",
@@ -109,18 +112,22 @@ class MedicineScanAndPaoE2ETest {
 
     @Test
     fun code32ScanToPaoAndGs1DuplicateSerialFlow() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val client = okhttp3.OkHttpClient()
+        val snapshotRemote = CatalogSnapshotRemoteDataSource(ctx, client, ResilientFileDownloader(client), Gson())
+        val snapshotImporter = SqliteSnapshotImporter(ctx, aifaDb)
         val aifaRepo = AifaCatalogRepositoryImpl(
             aifaMedicineDao = aifaDb.aifaMedicineDao(),
             catalogMetadataDao = aifaDb.catalogMetadataDao(),
-            remoteDataSource = errorSafeDummyAifaRemote(),
-            csvParser = eu.frigo.farmafacile.data.remote.aifa.AifaCsvStreamingParser(),
+            remoteDataSource = snapshotRemote,
+            snapshotImporter = snapshotImporter,
             ioDispatcher = Dispatchers.Unconfined
         )
         val deviceRepo = MedicalDeviceRepositoryImpl(
             medicalDeviceDao = aifaDb.medicalDeviceDao(),
             catalogMetadataDao = aifaDb.catalogMetadataDao(),
-            remoteDataSource = errorSafeDummyDeviceRemote(),
-            zipStreamingParser = eu.frigo.farmafacile.data.remote.aifa.MedicalDeviceZipStreamingParser(),
+            remoteDataSource = snapshotRemote,
+            snapshotImporter = snapshotImporter,
             ioDispatcher = Dispatchers.Unconfined
         )
 
@@ -199,18 +206,5 @@ class MedicineScanAndPaoE2ETest {
             }
             kotlinx.coroutines.delay(25)
         }
-    }
-
-    private fun errorSafeDummyAifaRemote(): eu.frigo.farmafacile.data.remote.aifa.AifaRemoteDataSource {
-        val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val downloader = eu.frigo.farmafacile.data.remote.ResilientFileDownloader(okhttp3.OkHttpClient())
-        return eu.frigo.farmafacile.data.remote.aifa.AifaRemoteDataSource(ctx, downloader)
-    }
-
-    private fun errorSafeDummyDeviceRemote(): eu.frigo.farmafacile.data.remote.aifa.MedicalDeviceRemoteDataSource {
-        val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val client = okhttp3.OkHttpClient()
-        val downloader = eu.frigo.farmafacile.data.remote.ResilientFileDownloader(client)
-        return eu.frigo.farmafacile.data.remote.aifa.MedicalDeviceRemoteDataSource(ctx, downloader, client)
     }
 }

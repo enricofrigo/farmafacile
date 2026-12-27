@@ -54,8 +54,10 @@ class SettingsViewModelOptInTest {
         backupManager = mockk(relaxed = true)
 
         every { aifaRepo.getCatalogLastUpdatedTimestamp() } returns aifaLastUpdatedFlow
+        every { aifaRepo.getCatalogVersion() } returns flowOf(null)
         every { aifaRepo.getCatalogTotalCount() } returns flowOf(0)
         every { deviceRepo.getDevicesLastUpdatedTimestamp() } returns flowOf(null)
+        every { deviceRepo.getDevicesVersion() } returns flowOf(null)
         every { deviceRepo.getDevicesTotalCount() } returns flowOf(0)
         every { settingsRepo.getExpiryReminderDays() } returns flowOf(30)
         every { settingsRepo.isCatalogAutoSyncEnabled() } returns autoSyncFlow
@@ -78,7 +80,7 @@ class SettingsViewModelOptInTest {
 
         assertFalse(viewModel.uiState.value.isCatalogAutoSyncEnabled)
         assertFalse(viewModel.uiState.value.isCatalogOutdated)
-        verify(exactly = 0) { catalogSyncScheduler.scheduleMonthlySync() }
+        verify(exactly = 0) { catalogSyncScheduler.scheduleQuarterlySync() }
         collectJob.cancel()
     }
 
@@ -91,18 +93,18 @@ class SettingsViewModelOptInTest {
         viewModel.setCatalogAutoSyncEnabled(true)
         advanceUntilIdle()
         coVerify { settingsRepo.setCatalogAutoSyncEnabled(true) }
-        verify(exactly = 1) { catalogSyncScheduler.scheduleMonthlySync() }
+        verify(exactly = 1) { catalogSyncScheduler.scheduleQuarterlySync() }
 
         viewModel.setCatalogAutoSyncEnabled(false)
         advanceUntilIdle()
         coVerify { settingsRepo.setCatalogAutoSyncEnabled(false) }
-        verify(exactly = 1) { catalogSyncScheduler.cancelMonthlySync() }
+        verify(exactly = 1) { catalogSyncScheduler.cancelQuarterlySync() }
         collectJob.cancel()
     }
 
     @Test
-    fun `catalog previously downloaded more than 45 days ago is marked outdated`() = runTest {
-        aifaLastUpdatedFlow.value = System.currentTimeMillis() - (50L * 24 * 60 * 60 * 1000)
+    fun `catalog previously downloaded more than 100 days ago is marked outdated`() = runTest {
+        aifaLastUpdatedFlow.value = System.currentTimeMillis() - (105L * 24 * 60 * 60 * 1000)
         val viewModel = SettingsViewModel(aifaRepo, deviceRepo, settingsRepo, reminderScheduler, catalogSyncScheduler, backupManager)
         val collectJob = launch { viewModel.uiState.collect {} }
         advanceUntilIdle()

@@ -7,5 +7,7 @@ import androidx.room.PrimaryKey
 data class CatalogMetadataEntity(
     @PrimaryKey val key: String,
     val timestamp: Long,
-    val count: Int
+    val count: Int,
+    val version: String? = null,
+    val sha256: String? = null
 )

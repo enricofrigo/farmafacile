@@ -11,8 +11,7 @@ import eu.frigo.farmafacile.core.barcode.PharmaBarcodeClassifier
 import eu.frigo.farmafacile.core.gs1.Gs1DataMatrixParser
 import eu.frigo.farmafacile.core.scanner.BarcodeFrameAnalyzerFactory
 import eu.frigo.farmafacile.data.local.aifa.AifaCatalogDatabase
-import eu.frigo.farmafacile.data.local.aifa.AifaMedicineEntity
-import eu.frigo.farmafacile.data.local.aifa.MedicalDeviceEntity
+import eu.frigo.farmafacile.data.local.aifa.SqliteSnapshotImporter
 import eu.frigo.farmafacile.data.local.user.MedTrackUserDatabase
 import eu.frigo.farmafacile.data.local.user.MedicineListEntity
 import eu.frigo.farmafacile.data.notifications.AlarmGateway
@@ -20,15 +19,14 @@ import eu.frigo.farmafacile.data.notifications.AlarmKeySpec
 import eu.frigo.farmafacile.data.notifications.ReminderCoordinator
 import eu.frigo.farmafacile.data.notifications.ScheduledAlarmStore
 import eu.frigo.farmafacile.data.remote.ResilientFileDownloader
-import eu.frigo.farmafacile.data.remote.aifa.AifaCsvStreamingParser
-import eu.frigo.farmafacile.data.remote.aifa.AifaRemoteDataSource
-import eu.frigo.farmafacile.data.remote.aifa.MedicalDeviceRemoteDataSource
-import eu.frigo.farmafacile.data.remote.aifa.MedicalDeviceZipStreamingParser
+import eu.frigo.farmafacile.data.remote.catalog.CatalogSnapshotRemoteDataSource
 import eu.frigo.farmafacile.data.repository.AifaCatalogRepositoryImpl
 import eu.frigo.farmafacile.data.repository.DoseLogRepositoryImpl
 import eu.frigo.farmafacile.data.repository.MedicalDeviceRepositoryImpl
 import eu.frigo.farmafacile.data.repository.MedicineListRepositoryImpl
 import eu.frigo.farmafacile.data.repository.UserMedicineRepositoryImpl
+import eu.frigo.farmafacile.domain.model.AifaMedicine
+import eu.frigo.farmafacile.domain.model.MedicalDevice
 import eu.frigo.farmafacile.domain.model.UserMedicine
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.integration.zxing.ZxingBarcodeFrameAnalyzerFactory
@@ -113,18 +111,20 @@ class RealPhotoScanAndRetrieveEndToEndTest {
 
         val client = OkHttpClient()
         val downloader = ResilientFileDownloader(client)
+        val snapshotRemote = CatalogSnapshotRemoteDataSource(context, client, downloader, Gson())
+        val snapshotImporter = SqliteSnapshotImporter(context, aifaDb)
         aifaRepo = AifaCatalogRepositoryImpl(
             aifaMedicineDao = aifaDb.aifaMedicineDao(),
             catalogMetadataDao = aifaDb.catalogMetadataDao(),
-            remoteDataSource = AifaRemoteDataSource(context, downloader),
-            csvParser = AifaCsvStreamingParser(),
+            remoteDataSource = snapshotRemote,
+            snapshotImporter = snapshotImporter,
             ioDispatcher = Dispatchers.Unconfined
         )
         deviceRepo = MedicalDeviceRepositoryImpl(
             medicalDeviceDao = aifaDb.medicalDeviceDao(),
             catalogMetadataDao = aifaDb.catalogMetadataDao(),
-            remoteDataSource = MedicalDeviceRemoteDataSource(context, downloader, client),
-            zipStreamingParser = MedicalDeviceZipStreamingParser(),
+            remoteDataSource = snapshotRemote,
+            snapshotImporter = snapshotImporter,
             ioDispatcher = Dispatchers.Unconfined
         )
         userMedRepo = UserMedicineRepositoryImpl(userDb.userMedicineDao(), Gson(), Dispatchers.Unconfined)
@@ -184,9 +184,9 @@ class RealPhotoScanAndRetrieveEndToEndTest {
             )
             // Seed offline catalogs matching the real photographed box:
             // 1. RDM Medical Device matched by GTIN 8032472029724 (from GS1 AI 01 = 08032472029724)
-            aifaDb.medicalDeviceDao().insertBatch(
+            aifaDb.medicalDeviceDao().upsertDevices(
                 listOf(
-                    MedicalDeviceEntity(
+                    MedicalDevice(
                         rdmId = "2145678",
                         denominazioneCommerciale = "DISPOSITIVO MEDICO TEST REAL BOX",
                         fabbricante = "FARMACEUTICA ITALIA SRL",
@@ -199,9 +199,9 @@ class RealPhotoScanAndRetrieveEndToEndTest {
                 )
             )
             // 2. AIFA / MINSAN entry matched by Code 32 decoded code 987478777
-            aifaDb.aifaMedicineDao().insertBatch(
+            aifaDb.aifaMedicineDao().upsertMedicines(
                 listOf(
-                    AifaMedicineEntity(
+                    AifaMedicine(
                         aic = "987478777",
                         denominazione = "PRODOTTO MINSAN A987478777",
                         descrizione = "CONFEZIONE REALE",

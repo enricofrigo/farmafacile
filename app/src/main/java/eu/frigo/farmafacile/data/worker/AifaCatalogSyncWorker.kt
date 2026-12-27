@@ -24,30 +24,38 @@ class AifaCatalogSyncWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, workerParams) {
 
     companion object {
-        const val WORK_NAME = "catalog_monthly_sync"
+        const val WORK_NAME = "catalog_quarterly_sync"
+        private const val LEGACY_MONTHLY_WORK_NAME = "catalog_monthly_sync"
+        const val REPEAT_INTERVAL_DAYS = 90L
+        const val FLEX_INTERVAL_DAYS = 3L
 
-        fun scheduleMonthlySync(context: Context) {
+        fun scheduleQuarterlySync(context: Context) {
+            val workManager = WorkManager.getInstance(context)
+            workManager.cancelUniqueWork(LEGACY_MONTHLY_WORK_NAME)
+
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.UNMETERED)
                 .setRequiresBatteryNotLow(true)
                 .build()
 
             val syncRequest = PeriodicWorkRequestBuilder<AifaCatalogSyncWorker>(
-                30, TimeUnit.DAYS,
-                2, TimeUnit.DAYS
+                REPEAT_INTERVAL_DAYS, TimeUnit.DAYS,
+                FLEX_INTERVAL_DAYS, TimeUnit.DAYS
             )
                 .setConstraints(constraints)
                 .build()
 
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            workManager.enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 syncRequest
             )
         }
 
-        fun cancelMonthlySync(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+        fun cancelQuarterlySync(context: Context) {
+            val workManager = WorkManager.getInstance(context)
+            workManager.cancelUniqueWork(WORK_NAME)
+            workManager.cancelUniqueWork(LEGACY_MONTHLY_WORK_NAME)
         }
     }
 

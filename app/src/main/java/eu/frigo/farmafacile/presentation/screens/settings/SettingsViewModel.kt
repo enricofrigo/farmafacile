@@ -22,12 +22,14 @@ import javax.inject.Inject
 
 data class SettingsUiState(
     val lastUpdatedTimestamp: Long? = null,
+    val aifaCatalogVersion: String? = null,
     val totalCatalogCount: Int = 0,
     val isCatalogOutdated: Boolean = false,
     val isSyncing: Boolean = false,
     val aifaProgress: SyncProgress? = null,
     // Medical Devices
     val devicesLastUpdatedTimestamp: Long? = null,
+    val devicesCatalogVersion: String? = null,
     val totalDevicesCount: Int = 0,
     val isSyncingDevices: Boolean = false,
     val devicesProgress: SyncProgress? = null,
@@ -67,8 +69,10 @@ class SettingsViewModel @Inject constructor(
 
     val uiState: StateFlow<SettingsUiState> = combine(
         aifaCatalogRepository.getCatalogLastUpdatedTimestamp(),
+        aifaCatalogRepository.getCatalogVersion(),
         aifaCatalogRepository.getCatalogTotalCount(),
         medicalDeviceRepository.getDevicesLastUpdatedTimestamp(),
+        medicalDeviceRepository.getDevicesVersion(),
         medicalDeviceRepository.getDevicesTotalCount(),
         settingsRepository.getExpiryReminderDays(),
         settingsRepository.isCatalogAutoSyncEnabled(),
@@ -85,32 +89,36 @@ class SettingsViewModel @Inject constructor(
         _errorMessage
     ) { params ->
         val lastUpdated = params[0] as? Long
-        val count = params[1] as Int
-        val devLastUpdated = params[2] as? Long
-        val devCount = params[3] as Int
-        val expiryDays = params[4] as Int
-        val autoSyncEnabled = params[5] as Boolean
-        val themeMode = params[6] as ThemeMode
-        val dynamicColor = params[7] as Boolean
-        val paoEnabled = params[8] as Boolean
-        val defaultPaoDays = params[9] as Int
-        val syncing = params[10] as Boolean
-        val aifaProg = params[11] as? SyncProgress
-        val syncingDev = params[12] as Boolean
-        val devProg = params[13] as? SyncProgress
-        val backupInProgress = params[14] as Boolean
-        val msg = params[15] as? String
-        val error = params[16] as? String
+        val aifaVersion = params[1] as? String
+        val count = params[2] as Int
+        val devLastUpdated = params[3] as? Long
+        val devVersion = params[4] as? String
+        val devCount = params[5] as Int
+        val expiryDays = params[6] as Int
+        val autoSyncEnabled = params[7] as Boolean
+        val themeMode = params[8] as ThemeMode
+        val dynamicColor = params[9] as Boolean
+        val paoEnabled = params[10] as Boolean
+        val defaultPaoDays = params[11] as Int
+        val syncing = params[12] as Boolean
+        val aifaProg = params[13] as? SyncProgress
+        val syncingDev = params[14] as Boolean
+        val devProg = params[15] as? SyncProgress
+        val backupInProgress = params[16] as Boolean
+        val msg = params[17] as? String
+        val error = params[18] as? String
 
-        val isOutdated = lastUpdated != null && (System.currentTimeMillis() - lastUpdated > 45L * 24 * 60 * 60 * 1000)
+        val isOutdated = lastUpdated != null && (System.currentTimeMillis() - lastUpdated > 100L * 24 * 60 * 60 * 1000)
 
         SettingsUiState(
             lastUpdatedTimestamp = lastUpdated,
+            aifaCatalogVersion = aifaVersion,
             totalCatalogCount = count,
             isCatalogOutdated = isOutdated,
             isSyncing = syncing,
             aifaProgress = aifaProg,
             devicesLastUpdatedTimestamp = devLastUpdated,
+            devicesCatalogVersion = devVersion,
             totalDevicesCount = devCount,
             isSyncingDevices = syncingDev,
             devicesProgress = devProg,
@@ -172,9 +180,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.setCatalogAutoSyncEnabled(enabled)
             if (enabled) {
-                catalogSyncScheduler.scheduleMonthlySync()
+                catalogSyncScheduler.scheduleQuarterlySync()
             } else {
-                catalogSyncScheduler.cancelMonthlySync()
+                catalogSyncScheduler.cancelQuarterlySync()
             }
         }
     }

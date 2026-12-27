@@ -36,6 +36,13 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        val catalogPublicKeyB64 = (
+            project.findProperty("catalogSigningPublicKeyB64")?.toString()
+                ?: System.getenv("CATALOG_SIGNING_PUBLIC_KEY_B64")
+                ?: ""
+            ).trim()
+        buildConfigField("String", "CATALOG_SIGNING_PUBLIC_KEY_B64", "\"$catalogPublicKeyB64\"")
     }
 
     signingConfigs {
@@ -175,12 +182,13 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
 
-    // Networking
+    // Networking & Crypto
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
     implementation(libs.gson)
+    implementation(libs.eddsa)
 
     // Coroutines & Serialization
     implementation(libs.kotlinx.coroutines.core)

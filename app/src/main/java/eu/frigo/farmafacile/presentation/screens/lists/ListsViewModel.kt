@@ -111,7 +111,7 @@ class ListsViewModel @Inject constructor(
         }
 
         val neverDownloaded = aifaLastUpdated == null && devicesLastUpdated == null
-        val outdatedThresholdMs = 45L * 24 * 60 * 60 * 1000
+        val outdatedThresholdMs = 100L * 24 * 60 * 60 * 1000
         val now = System.currentTimeMillis()
         val aifaOutdated = aifaLastUpdated != null && (now - aifaLastUpdated > outdatedThresholdMs)
         val devicesOutdated = devicesLastUpdated != null && (now - devicesLastUpdated > outdatedThresholdMs)

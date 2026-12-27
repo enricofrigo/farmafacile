@@ -40,13 +40,13 @@ class CatalogOptInPolicyTest {
         assertTrue(initialWorks.isEmpty())
 
         val scheduler = WorkManagerCatalogSyncScheduler(context)
-        scheduler.scheduleMonthlySync()
+        scheduler.scheduleQuarterlySync()
 
         val scheduledWorks = workManager.getWorkInfosForUniqueWork(AifaCatalogSyncWorker.WORK_NAME).get()
         assertEquals(1, scheduledWorks.size)
         assertEquals(WorkInfo.State.ENQUEUED, scheduledWorks.first().state)
 
-        scheduler.cancelMonthlySync()
+        scheduler.cancelQuarterlySync()
         val cancelledWorks = workManager.getWorkInfosForUniqueWork(AifaCatalogSyncWorker.WORK_NAME).get()
         assertEquals(WorkInfo.State.CANCELLED, cancelledWorks.first().state)
     }

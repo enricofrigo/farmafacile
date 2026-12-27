@@ -99,15 +99,16 @@
     <string name="settings_never_synced">Mai sincronizzato</string>
     <string name="settings_aifa_last_update">Ultimo aggiornamento AIFA:</string>
     <string name="settings_records_count">%1$d record</string>
-    <string name="settings_aifa_outdated">Catalogo AIFA più vecchio di 45 giorni.</string>
+    <string name="settings_aifa_outdated">Catalogo AIFA più vecchio di 100 giorni.</string>
     <string name="settings_aifa_update_now">Aggiorna Catalogo AIFA Ora</string>
     <string name="settings_aifa_preparing">Preparazione download AIFA...</string>
+    <string name="settings_catalog_verifying">Verifica e installazione snapshot catalogo...</string>
     <string name="settings_rdm_last_update">Ultimo aggiornamento Dispositivi:</string>
     <string name="settings_devices_count">%1$d dispositivi</string>
     <string name="settings_rdm_update_now">Aggiorna Catalogo Dispositivi Medici</string>
     <string name="settings_rdm_preparing">Preparazione download dispositivi medici...</string>
-    <string name="settings_auto_sync_title">Aggiornamento mensile automatico (Wi-Fi)</string>
-    <string name="settings_auto_sync_desc">Disattivato per default: attiva solo se desideri aggiornare periodicamente i cataloghi AIFA e RDM in background.</string>
+    <string name="settings_auto_sync_title">Aggiornamento trimestrale automatico (Wi-Fi)</string>
+    <string name="settings_auto_sync_desc">Disattivato per default: attiva solo se desideri aggiornare periodicamente i cataloghi AIFA (CC-BY 4.0) e RDM in background ogni 90 giorni.</string>
 
     <string name="settings_section_backup_info">Backup, Privacy e Info App</string>
     <string name="settings_backup_desc">Esporta o ripristina liste, prodotti, PAO, posologie e storico dosi in un file JSON locale. I cataloghi pubblici AIFA/RDM non vengono inclusi.</string>

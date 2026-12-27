@@ -14,7 +14,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -25,34 +25,49 @@ import kotlin.coroutines.resumeWithException
 class HttpStatusException(val code: Int, message: String) : IOException(message)
 
 /**
- * Basic structural validators to reject HTML error pages or corrupted downloads before DB import.
+ * Structural and cryptographic integrity validators to reject HTML error pages,
+ * truncated streams, or tampered downloads before SQLite import.
  */
 object DownloadFileValidators {
-    fun validateCsvNotHtml(file: File) {
-        if (!file.exists() || file.length() == 0L) {
-            throw IOException("File CSV vuoto o inesistente")
+    private val GZIP_MAGIC_0: Byte = 0x1F.toByte()
+    private val GZIP_MAGIC_1: Byte = 0x8B.toByte()
+
+    fun validateGzipMagicBytes(file: File) {
+        if (!file.exists() || file.length() < 2L) {
+            throw IOException("Archivio catalogo vuoto o incompleto")
         }
-        val headerSample = ByteArray(512)
-        val read = FileInputStream(file).use { it.read(headerSample) }
-        if (read <= 0) throw IOException("File CSV vuoto")
-        val prefix = String(headerSample, 0, read, StandardCharsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n').lowercase()
-        if (prefix.startsWith("<!doctype html") || prefix.startsWith("<html") || prefix.startsWith("<head")) {
-            throw IOException("Il server ha restituito una pagina HTML invece del file CSV atteso")
+        val magic = ByteArray(2)
+        val read = FileInputStream(file).use { it.read(magic) }
+        if (read != 2 || magic[0] != GZIP_MAGIC_0 || magic[1] != GZIP_MAGIC_1) {
+            throw IOException("Il file scaricato non è un archivio GZIP valido")
         }
     }
 
-    fun validateZipMagicBytes(file: File) {
-        if (!file.exists() || file.length() < 4L) {
-            throw IOException("File ZIP vuoto o incompleto")
+    fun computeSha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(65536)
+        FileInputStream(file).use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                digest.update(buffer, 0, read)
+            }
         }
-        val magic = ByteArray(4)
-        val read = FileInputStream(file).use { it.read(magic) }
-        val isZip = read == 4 &&
-            magic[0] == 0x50.toByte() && // 'P'
-            magic[1] == 0x4B.toByte() && // 'K'
-            (magic[2] == 0x03.toByte() || magic[2] == 0x05.toByte() || magic[2] == 0x07.toByte())
-        if (!isZip) {
-            throw IOException("Il file scaricato non è un archivio ZIP valido")
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun validateGzipAndSha256(file: File, expectedSha256: String) {
+        validateGzipMagicBytes(file)
+        val normalizedExpected = expectedSha256.trim().lowercase()
+        if (normalizedExpected.length != 64 || !normalizedExpected.all { it in '0'..'9' || it in 'a'..'f' }) {
+            throw IOException("Checksum SHA-256 nel manifest non valido")
+        }
+        val actual = computeSha256Hex(file)
+        if (actual != normalizedExpected) {
+            throw IOException(
+                "Verifica integrità fallita (SHA-256 non corrispondente: atteso ${normalizedExpected.take(12)}..., " +
+                    "calcolato ${actual.take(12)}...)"
+            )
         }
     }
 }

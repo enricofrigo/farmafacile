@@ -1,11 +1,11 @@
 package eu.frigo.farmafacile.data.repository
 
+import eu.frigo.farmafacile.data.local.aifa.AifaCatalogDatabase
 import eu.frigo.farmafacile.data.local.aifa.AifaMedicineDao
-import eu.frigo.farmafacile.data.local.aifa.AifaMedicineStagingEntity
 import eu.frigo.farmafacile.data.local.aifa.CatalogMetadataDao
 import eu.frigo.farmafacile.data.local.aifa.CatalogMetadataEntity
-import eu.frigo.farmafacile.data.remote.aifa.AifaCsvStreamingParser
-import eu.frigo.farmafacile.data.remote.aifa.AifaRemoteDataSource
+import eu.frigo.farmafacile.data.local.aifa.SqliteSnapshotImporter
+import eu.frigo.farmafacile.data.remote.catalog.CatalogSnapshotRemoteDataSource
 import eu.frigo.farmafacile.di.IoDispatcher
 import eu.frigo.farmafacile.domain.model.AifaMedicine
 import eu.frigo.farmafacile.domain.model.SyncProgress
@@ -14,9 +14,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileInputStream
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,14 +24,14 @@ import javax.inject.Singleton
 class AifaCatalogRepositoryImpl @Inject constructor(
     private val aifaMedicineDao: AifaMedicineDao,
     private val catalogMetadataDao: CatalogMetadataDao,
-    private val remoteDataSource: AifaRemoteDataSource,
-    private val csvParser: AifaCsvStreamingParser,
+    private val remoteDataSource: CatalogSnapshotRemoteDataSource,
+    private val snapshotImporter: SqliteSnapshotImporter,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : AifaCatalogRepository {
 
     companion object {
         const val METADATA_KEY_LAST_UPDATED = "last_updated"
-        const val ESTIMATED_AIFA_TOTAL_RECORDS = 150_000
+        const val DEFAULT_OUTDATED_DAYS = 100L
     }
 
     override suspend fun getMedicineByAic(aic: String): AifaMedicine? = withContext(ioDispatcher) {
@@ -54,61 +53,65 @@ class AifaCatalogRepositoryImpl @Inject constructor(
         return catalogMetadataDao.getMetadata(METADATA_KEY_LAST_UPDATED).map { it?.timestamp }
     }
 
+    override fun getCatalogVersion(): Flow<String?> {
+        return catalogMetadataDao.getMetadata(METADATA_KEY_LAST_UPDATED).map { it?.version }
+    }
+
     override fun getCatalogTotalCount(): Flow<Int> {
         return aifaMedicineDao.count()
     }
 
     override suspend fun syncCatalog(onProgress: ((progress: SyncProgress) -> Unit)?): Result<Int> = withContext(ioDispatcher) {
         runCatching {
-            var downloadedFile: File? = null
-            var totalImported = 0
+            onProgress?.invoke(SyncProgress.Verifying())
+            val manifest = remoteDataSource.fetchManifest()
+            val artifact = manifest.aifa
+                ?: throw IOException("Il manifest non contiene lo snapshot del catalogo AIFA")
 
-            try {
-                // Step 1: Download stage with live byte progress
-                downloadedFile = remoteDataSource.downloadAifaCsvFile { downloaded, total ->
-                    onProgress?.invoke(SyncProgress.Downloading(downloaded, total))
-                }
-
-                // Step 2: Stream into staging table (live catalog remains untouched during import)
-                val previousCount = aifaMedicineDao.countSync()
-                aifaMedicineDao.clearStaging()
-
-                BufferedInputStream(FileInputStream(downloadedFile), 65536).use { inputStream ->
-                    totalImported = csvParser.parseStream(inputStream) { batch, runningTotal ->
-                        aifaMedicineDao.insertStagingBatch(batch.map(AifaMedicineStagingEntity::fromLive))
-                        onProgress?.invoke(
-                            SyncProgress.Importing(
-                                importedCount = runningTotal,
-                                estimatedTotal = ESTIMATED_AIFA_TOTAL_RECORDS
-                            )
-                        )
-                    }
-                }
-
-                // Step 3: Validate safety threshold (>= 80% of previous catalog) before atomic swap
-                CatalogImportValidator.validateImportedCount(
-                    catalogName = "AIFA",
-                    importedCount = totalImported,
-                    previousCount = previousCount
+            if (artifact.schemaVersion != AifaCatalogDatabase.AIFA_SNAPSHOT_SCHEMA_VERSION) {
+                throw IOException(
+                    "Schema catalogo AIFA v${artifact.schemaVersion} non supportato " +
+                        "(atteso v${AifaCatalogDatabase.AIFA_SNAPSHOT_SCHEMA_VERSION}). Aggiorna l'app."
                 )
+            }
 
-                // Step 4: Atomically swap staging -> live and update metadata
-                aifaMedicineDao.swapStagingToLive()
+            val previousCount = aifaMedicineDao.countSync()
+            val currentMeta = catalogMetadataDao.getMetadataSync(METADATA_KEY_LAST_UPDATED)
+            if (previousCount > 0 && currentMeta?.sha256.equals(artifact.sha256, ignoreCase = true)) {
                 catalogMetadataDao.setMetadata(
                     CatalogMetadataEntity(
                         key = METADATA_KEY_LAST_UPDATED,
                         timestamp = System.currentTimeMillis(),
-                        count = totalImported
+                        count = previousCount,
+                        version = artifact.version.takeIf { it.isNotBlank() } ?: currentMeta?.version,
+                        sha256 = artifact.sha256.lowercase()
                     )
                 )
-            } catch (e: Exception) {
-                runCatching { aifaMedicineDao.clearStaging() }
-                throw e
-            } finally {
-                downloadedFile?.delete()
+                return@runCatching previousCount
             }
 
-            totalImported
+            var downloadedArchive: File? = null
+            try {
+                downloadedArchive = remoteDataSource.downloadSnapshotArchive(
+                    artifact = artifact,
+                    catalogKey = "aifa"
+                ) { downloaded, total ->
+                    val effectiveTotal = if (total > 0L) total else artifact.compressedBytes
+                    onProgress?.invoke(SyncProgress.Downloading(downloaded, effectiveTotal))
+                }
+
+                onProgress?.invoke(SyncProgress.Verifying(artifact.recordCount.takeIf { it > 0 }))
+                val importedCount = snapshotImporter.importAifaSnapshot(
+                    gzipFile = downloadedArchive,
+                    artifact = artifact,
+                    metadataKey = METADATA_KEY_LAST_UPDATED,
+                    previousCount = previousCount
+                )
+                onProgress?.invoke(SyncProgress.Importing(importedCount, importedCount))
+                importedCount
+            } finally {
+                downloadedArchive?.delete()
+            }
         }
     }
 

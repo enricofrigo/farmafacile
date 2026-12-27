@@ -9,7 +9,7 @@ import java.util.Locale
 sealed interface SyncProgress {
 
     /**
-     * Stage 1: Network download of the dataset file.
+     * Stage 1: Network download of the compressed SQLite snapshot archive.
      */
     data class Downloading(
         val bytesDownloaded: Long,
@@ -29,7 +29,14 @@ sealed interface SyncProgress {
     }
 
     /**
-     * Stage 2: Streaming decompression and batch insertion into Room SQLite database.
+     * Stage 2: Verifying manifest/checksum, decompressing snapshot, and atomically swapping tables.
+     */
+    data class Verifying(
+        val recordCountHint: Int? = null
+    ) : SyncProgress
+
+    /**
+     * Stage 3: Applying records into the local Room SQLite database.
      */
     data class Importing(
         val importedCount: Int,

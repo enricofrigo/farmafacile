@@ -11,11 +11,11 @@ class WorkManagerCatalogSyncScheduler @Inject constructor(
     @ApplicationContext private val context: Context
 ) : CatalogSyncScheduler {
 
-    override fun scheduleMonthlySync() {
-        AifaCatalogSyncWorker.scheduleMonthlySync(context)
+    override fun scheduleQuarterlySync() {
+        AifaCatalogSyncWorker.scheduleQuarterlySync(context)
     }
 
-    override fun cancelMonthlySync() {
-        AifaCatalogSyncWorker.cancelMonthlySync(context)
+    override fun cancelQuarterlySync() {
+        AifaCatalogSyncWorker.cancelQuarterlySync(context)
     }
 }

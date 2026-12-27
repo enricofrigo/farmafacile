@@ -26,12 +26,14 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideAifaCatalogDatabase(@ApplicationContext context: Context): AifaCatalogDatabase {
+        // Public re-downloadable catalog cache: safe to recreate cleanly on schema changes/downgrades.
         return Room.databaseBuilder(
             context,
             AifaCatalogDatabase::class.java,
-            "aifa_catalog.db"
+            AifaCatalogDatabase.DB_NAME
         )
-            .addMigrations(*AifaCatalogDatabase.ALL_MIGRATIONS)
+            .fallbackToDestructiveMigration(dropAllTables = true)
+            .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
             .build()
     }
 

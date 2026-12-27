@@ -13,8 +13,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.zip.GZIPOutputStream
 
 class ResilientFileDownloaderTest {
 
@@ -36,21 +38,30 @@ class ResilientFileDownloaderTest {
         server.shutdown()
     }
 
-    @Test
-    fun `downloads valid CSV with HTTP 200 and cleans up part file`() = runTest {
-        val csvBody = "codice_aic;denominazione\n000367045;TACHIPIRINA\n"
-        server.enqueue(MockResponse().setResponseCode(200).setBody(csvBody))
+    private fun gzipBytes(content: ByteArray): ByteArray {
+        val baos = ByteArrayOutputStream()
+        GZIPOutputStream(baos).use { it.write(content) }
+        return baos.toByteArray()
+    }
 
-        val dest = File(tempFolder.root, "aifa.csv")
+    @Test
+    fun `downloads valid GZIP archive with HTTP 200 and cleans up part file`() = runTest {
+        val payload = gzipBytes("sqlite-snapshot-payload".toByteArray())
+        val expectedFile = tempFolder.newFile("ref.gz").apply { writeBytes(payload) }
+        val expectedSha = DownloadFileValidators.computeSha256Hex(expectedFile)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
+
+        val dest = File(tempFolder.root, "aifa.sqlite.gz")
         val result = downloader.downloadFileWithResume(
-            url = server.url("/aifa.csv").toString(),
+            url = server.url("/aifa.sqlite.gz").toString(),
             destinationFile = dest,
-            validator = DownloadFileValidators::validateCsvNotHtml
+            validator = { DownloadFileValidators.validateGzipAndSha256(it, expectedSha) }
         )
 
         assertTrue(result.exists())
-        assertEquals(csvBody, result.readText())
-        assertFalse(File(tempFolder.root, "aifa.csv.part").exists())
+        assertEquals(payload.toList(), result.readBytes().toList())
+        assertFalse(File(tempFolder.root, "aifa.sqlite.gz.part").exists())
     }
 
     @Test
@@ -61,13 +72,13 @@ class ResilientFileDownloaderTest {
                 .setBody("<!DOCTYPE html><html><body>Manutenzione</body></html>")
         )
 
-        val dest = File(tempFolder.root, "aifa.csv")
+        val dest = File(tempFolder.root, "aifa.sqlite.gz")
         var caught: Throwable? = null
         try {
             downloader.downloadFileWithResume(
-                url = server.url("/aifa.csv").toString(),
+                url = server.url("/aifa.sqlite.gz").toString(),
                 destinationFile = dest,
-                validator = DownloadFileValidators::validateCsvNotHtml
+                validator = DownloadFileValidators::validateGzipMagicBytes
             )
         } catch (t: Throwable) {
             caught = t
@@ -75,20 +86,20 @@ class ResilientFileDownloaderTest {
 
         assertTrue(caught is IOException)
         assertFalse(dest.exists())
-        assertFalse(File(tempFolder.root, "aifa.csv.part").exists())
+        assertFalse(File(tempFolder.root, "aifa.sqlite.gz.part").exists())
     }
 
     @Test
     fun `fails fast on HTTP 404 without retrying`() = runTest {
         server.enqueue(MockResponse().setResponseCode(404).setBody("Not Found"))
 
-        val dest = File(tempFolder.root, "rdm.zip")
+        val dest = File(tempFolder.root, "rdm.sqlite.gz")
         var caught: Throwable? = null
         try {
             downloader.downloadFileWithResume(
-                url = server.url("/rdm.zip").toString(),
+                url = server.url("/rdm.sqlite.gz").toString(),
                 destinationFile = dest,
-                validator = DownloadFileValidators::validateZipMagicBytes
+                validator = DownloadFileValidators::validateGzipMagicBytes
             )
         } catch (t: Throwable) {
             caught = t
@@ -102,29 +113,29 @@ class ResilientFileDownloaderTest {
 
     @Test
     fun `resumes truncated response using Range and If-Range headers`() = runTest {
-        val fullPayload = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x11, 0x22, 0x33, 0x44)
+        val fullPayload = byteArrayOf(0x1F.toByte(), 0x8B.toByte(), 0x08, 0x00, 0x11, 0x22, 0x33, 0x44)
         // First response advertises 8 bytes but sends only 4 bytes -> triggers retry with Range: bytes=4-
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .setBody(Buffer().write(fullPayload, 0, 4))
-                .setHeader("ETag", "\"zip-v1\"")
+                .setHeader("ETag", "\"gz-v1\"")
                 .setHeader("Content-Length", fullPayload.size)
         )
         // Second response serves remaining 4 bytes with HTTP 206
         server.enqueue(
             MockResponse()
                 .setResponseCode(206)
-                .addHeader("ETag", "\"zip-v1\"")
+                .addHeader("ETag", "\"gz-v1\"")
                 .addHeader("Content-Range", "bytes 4-7/8")
                 .setBody(Buffer().write(fullPayload, 4, 4))
         )
 
-        val dest = File(tempFolder.root, "rdm.zip")
+        val dest = File(tempFolder.root, "rdm.sqlite.gz")
         val result = downloader.downloadFileWithResume(
-            url = server.url("/rdm.zip").toString(),
+            url = server.url("/rdm.sqlite.gz").toString(),
             destinationFile = dest,
-            validator = DownloadFileValidators::validateZipMagicBytes
+            validator = DownloadFileValidators::validateGzipMagicBytes
         )
 
         assertTrue(result.exists())
@@ -134,6 +145,6 @@ class ResilientFileDownloaderTest {
         val secondReq = server.takeRequest()
         assertEquals(null, firstReq.getHeader("Range"))
         assertEquals("bytes=4-", secondReq.getHeader("Range"))
-        assertEquals("\"zip-v1\"", secondReq.getHeader("If-Range"))
+        assertEquals("\"gz-v1\"", secondReq.getHeader("If-Range"))
     }
 }

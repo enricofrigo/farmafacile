@@ -99,15 +99,16 @@
     <string name="settings_never_synced">Never synced</string>
     <string name="settings_aifa_last_update">Last AIFA update:</string>
     <string name="settings_records_count">%1$d records</string>
-    <string name="settings_aifa_outdated">AIFA catalog is older than 45 days.</string>
+    <string name="settings_aifa_outdated">AIFA catalog is older than 100 days.</string>
     <string name="settings_aifa_update_now">Update AIFA Catalog Now</string>
     <string name="settings_aifa_preparing">Preparing AIFA download...</string>
+    <string name="settings_catalog_verifying">Verifying and installing catalog snapshot...</string>
     <string name="settings_rdm_last_update">Last Medical Devices update:</string>
     <string name="settings_devices_count">%1$d devices</string>
     <string name="settings_rdm_update_now">Update Medical Devices Catalog</string>
     <string name="settings_rdm_preparing">Preparing medical devices download...</string>
-    <string name="settings_auto_sync_title">Automatic monthly update (Wi-Fi)</string>
-    <string name="settings_auto_sync_desc">Disabled by default: enable only if you want periodic background updates of AIFA and RDM catalogs.</string>
+    <string name="settings_auto_sync_title">Automatic quarterly update (Wi-Fi)</string>
+    <string name="settings_auto_sync_desc">Disabled by default: enable only if you want periodic background updates of AIFA (CC-BY 4.0) and RDM catalogs every 90 days.</string>
 
     <string name="settings_section_backup_info">Backup, Privacy &amp; App Info</string>
     <string name="settings_backup_desc">Export or restore lists, items, PAO, dosage schedules, and dose logs in a local JSON file. Public AIFA/RDM catalogs are excluded.</string>

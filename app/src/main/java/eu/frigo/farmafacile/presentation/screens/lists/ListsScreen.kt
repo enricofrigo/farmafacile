@@ -197,6 +197,22 @@ fun ListsScreen(
                                     )
                                 }
 
+                                is SyncProgress.Verifying -> {
+                                    Text(
+                                        text = stringResource(R.string.settings_catalog_verifying),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = ExpiryWarningAmberText
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp),
+                                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                }
+
                                 is SyncProgress.Importing -> {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),

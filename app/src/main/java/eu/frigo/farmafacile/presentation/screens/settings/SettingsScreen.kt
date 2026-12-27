@@ -443,7 +443,8 @@ fun SettingsScreen(
                     ) {
                         Column {
                             Text(stringResource(R.string.settings_aifa_last_update), style = MaterialTheme.typography.bodyMedium)
-                            Text(lastUpdatedText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
+                            val aifaMeta = state.aifaCatalogVersion?.let { "$lastUpdatedText (v$it)" } ?: lastUpdatedText
+                            Text(aifaMeta, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
                         }
                         Text(
                             stringResource(R.string.settings_records_count, state.totalCatalogCount),
@@ -508,7 +509,8 @@ fun SettingsScreen(
                     ) {
                         Column {
                             Text(stringResource(R.string.settings_rdm_last_update), style = MaterialTheme.typography.bodyMedium)
-                            Text(devicesLastUpdatedText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
+                            val rdmMeta = state.devicesCatalogVersion?.let { "$devicesLastUpdatedText (v$it)" } ?: devicesLastUpdatedText
+                            Text(rdmMeta, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
                         }
                         Text(
                             stringResource(R.string.settings_devices_count, state.totalDevicesCount),
@@ -726,6 +728,21 @@ fun SyncProgressIndicator(
                 }
                 LinearProgressIndicator(
                     progress = { progress.progressFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp),
+                    trackColor = MaterialTheme.colorScheme.primaryContainer,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            is SyncProgress.Verifying -> {
+                Text(
+                    text = stringResource(R.string.settings_catalog_verifying),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp),
