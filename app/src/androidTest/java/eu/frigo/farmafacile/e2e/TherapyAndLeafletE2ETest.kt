@@ -16,11 +16,16 @@ import eu.frigo.farmafacile.data.notifications.ScheduledAlarmStore
 import eu.frigo.farmafacile.data.repository.DoseLogRepositoryImpl
 import eu.frigo.farmafacile.data.repository.MedicineListRepositoryImpl
 import eu.frigo.farmafacile.data.repository.UserMedicineRepositoryImpl
+import eu.frigo.farmafacile.domain.model.AifaMedicine
 import eu.frigo.farmafacile.domain.model.DosageSchedule
 import eu.frigo.farmafacile.domain.model.DosageScheduleMode
 import eu.frigo.farmafacile.domain.model.DoseStatus
 import eu.frigo.farmafacile.domain.model.IntervalAnchorMode
+import eu.frigo.farmafacile.domain.model.MedicalDevice
+import eu.frigo.farmafacile.domain.model.SyncProgress
 import eu.frigo.farmafacile.domain.model.UserMedicine
+import eu.frigo.farmafacile.domain.repository.AifaCatalogRepository
+import eu.frigo.farmafacile.domain.repository.MedicalDeviceRepository
 import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.presentation.screens.detail.LeafletResolution
 import eu.frigo.farmafacile.presentation.screens.detail.ListDetailViewModel
@@ -165,11 +170,35 @@ class TherapyAndLeafletE2ETest {
         userMedRepo.insertOrUpdateMedicine(abx)
 
         // 3. Verify LeafletResolver picks local offline PDF first
+        val fakeAifaRepo = object : AifaCatalogRepository {
+            override suspend fun getMedicineByAic(aic: String): AifaMedicine? = null
+            override suspend fun searchMedicines(query: String, limit: Int): List<AifaMedicine> = emptyList()
+            override fun getCatalogLastUpdatedTimestamp(): Flow<Long?> = flowOf(null)
+            override fun getCatalogVersion(): Flow<String?> = flowOf(null)
+            override fun getCatalogTotalCount(): Flow<Int> = flowOf(0)
+            override suspend fun syncCatalog(onProgress: ((SyncProgress) -> Unit)?): Result<Int> = Result.success(0)
+            override suspend fun isCatalogOutdated(maxAgeDays: Long): Boolean = false
+        }
+        val fakeDeviceRepo = object : MedicalDeviceRepository {
+            override suspend fun getDeviceByRdmId(rdmId: String): MedicalDevice? = null
+            override suspend fun getDeviceByCatalogCode(catalogCode: String): MedicalDevice? = null
+            override suspend fun findDeviceByCodeOrGtin(code: String): MedicalDevice? = null
+            override suspend fun searchDevices(query: String, limit: Int): List<MedicalDevice> = emptyList()
+            override fun getDevicesTotalCount(): Flow<Int> = flowOf(0)
+            override fun getDevicesLastUpdatedTimestamp(): Flow<Long?> = flowOf(null)
+            override fun getDevicesVersion(): Flow<String?> = flowOf(null)
+            override suspend fun syncMedicalDevices(onProgress: ((SyncProgress) -> Unit)?): Result<Int> = Result.success(0)
+            override suspend fun isDevicesOutdated(maxAgeDays: Long): Boolean = false
+        }
         val detailVm = ListDetailViewModel(
             savedStateHandle = SavedStateHandle(mapOf("listId" to "home-list")),
             listRepository = listRepo,
             userMedicineRepository = userMedRepo,
-            reminderScheduler = coordinator
+            aifaCatalogRepository = fakeAifaRepo,
+            medicalDeviceRepository = fakeDeviceRepo,
+            settingsRepository = fakeSettings,
+            reminderScheduler = coordinator,
+            clock = testClock
         )
         assertEquals(LeafletResolution.LocalPdf(storedPdfName), detailVm.resolveLeaflet(abx))
 

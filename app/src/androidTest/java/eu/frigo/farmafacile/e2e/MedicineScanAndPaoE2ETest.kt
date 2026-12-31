@@ -19,13 +19,16 @@ import eu.frigo.farmafacile.data.repository.MedicalDeviceRepositoryImpl
 import eu.frigo.farmafacile.data.repository.MedicineListRepositoryImpl
 import eu.frigo.farmafacile.data.repository.UserMedicineRepositoryImpl
 import eu.frigo.farmafacile.domain.model.AifaMedicine
+import eu.frigo.farmafacile.domain.repository.SettingsRepository
 import eu.frigo.farmafacile.domain.scheduler.ReminderScheduler
 import eu.frigo.farmafacile.presentation.screens.detail.FilterUrgency
 import eu.frigo.farmafacile.presentation.screens.detail.ListDetailViewModel
 import eu.frigo.farmafacile.presentation.screens.scanner.ScannerViewModel
 import eu.frigo.farmafacile.testing.FakeBarcodeFrameAnalyzerFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,6 +37,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Clock
 import java.time.LocalDate
 
 /**
@@ -181,13 +185,27 @@ class MedicineScanAndPaoE2ETest {
         assertTrue(savedMed.id in syncedMedicineIds)
 
         // 3. Mark opened today with 30-day PAO via ListDetailViewModel and verify effective PAO filter
+        val fakeSettings = object : SettingsRepository {
+            override fun getExpiryReminderDays(): Flow<Int> = flowOf(30)
+            override suspend fun setExpiryReminderDays(days: Int) = Unit
+            override fun hasInitializedDefaultList(): Flow<Boolean> = flowOf(true)
+            override suspend fun setDefaultListInitialized(initialized: Boolean) = Unit
+            override fun isCatalogAutoSyncEnabled(): Flow<Boolean> = flowOf(false)
+            override suspend fun setCatalogAutoSyncEnabled(enabled: Boolean) = Unit
+            override fun isCatalogBannerDismissed(): Flow<Boolean> = flowOf(false)
+            override suspend fun setCatalogBannerDismissed(dismissed: Boolean) = Unit
+        }
         val detailVm = ListDetailViewModel(
             savedStateHandle = SavedStateHandle(mapOf("listId" to "home-list")),
             listRepository = listRepo,
             userMedicineRepository = userMedicineRepo,
-            reminderScheduler = recordingReminderScheduler
+            aifaCatalogRepository = aifaRepo,
+            medicalDeviceRepository = deviceRepo,
+            settingsRepository = fakeSettings,
+            reminderScheduler = recordingReminderScheduler,
+            clock = Clock.systemDefaultZone()
         )
-        detailVm.markOpenedToday(savedMed, defaultPaoDays = 30)
+        detailVm.markOpenedToday(savedMed)
         waitUntil { userMedicineRepo.getMedicineById(savedMed.id)?.openedDate != null }
 
         val updatedMed = userMedicineRepo.getMedicineById(savedMed.id)
