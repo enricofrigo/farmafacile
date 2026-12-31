@@ -169,6 +169,7 @@ fun ListsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ListCard(
     item: ListWithStats,
@@ -230,7 +231,10 @@ fun ListCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = stringResource(R.string.lists_products_count, item.totalCount),
                         style = MaterialTheme.typography.bodyMedium,

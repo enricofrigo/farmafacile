@@ -29,6 +29,30 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache Robolectric SDK JARs
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-14-robolectric-10818077-i7-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-
+
+      - name: Pre-fetch Robolectric API 34 SDK JAR
+        run: |
+          BASE_URL="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
+          DEST="$HOME/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
+          mkdir -p "$DEST"
+          for FILE in \
+            android-all-instrumented-14-robolectric-10818077-i7.pom \
+            android-all-instrumented-14-robolectric-10818077-i7.pom.sha512 \
+            android-all-instrumented-14-robolectric-10818077-i7.jar \
+            android-all-instrumented-14-robolectric-10818077-i7.jar.sha512; do
+            if [ ! -s "$DEST/$FILE" ]; then
+              curl -fSL --retry 5 --retry-delay 5 --retry-all-errors "$BASE_URL/$FILE" -o "$DEST/$FILE.tmp"
+              mv "$DEST/$FILE.tmp" "$DEST/$FILE"
+            fi
+          done
+
       - name: Run Unit & Component Tests (all modules & flavors)
         run: ./gradlew :core:model:test :integration:zxing:testDebugUnitTest :app:testFdroidDebugUnitTest :app:testPlayDebugUnitTest --stacktrace
 
