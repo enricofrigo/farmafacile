@@ -43,6 +43,7 @@
     <string name="scanner_title_product">Scansione Barcode &amp; DataMatrix</string>
     <string name="scanner_title_expiry">Leggi Data di Scadenza</string>
     <string name="scanner_code_read_searching">Codice letto, ricerca in corso...</string>
+    <string name="scanner_rescan_barcode">Riscansiona barcode / DataMatrix</string>
     <string name="scanner_scan_expiry_later">Leggi scadenza (Testo SCAD / DataMatrix)</string>
     <string name="scanner_rescan_expiry">Rileggi scadenza (Testo SCAD / DataMatrix)</string>
     <string name="scanner_waiting_expiry_hint">Inquadra la scritta SCAD (es. 05/2028) o il DataMatrix</string>

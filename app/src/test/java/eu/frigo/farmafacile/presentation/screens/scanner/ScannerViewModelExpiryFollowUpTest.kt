@@ -204,4 +204,58 @@ class ScannerViewModelExpiryFollowUpTest {
         assertEquals(null, expiryVm.uiState.value.capturedExpiryForCaller)
         assertEquals(null, expiryVm.uiState.value.liveExpiryCandidate)
     }
+
+    @Test
+    fun `rescanning expiry via OCR overrides an earlier DataMatrix expiry date and persists the new date`() =
+        runTest(testDispatcher) {
+            val userMedRepo = mockk<UserMedicineRepository>(relaxed = true)
+            val lasonil = AifaMedicine(
+                aic = "042154017",
+                denominazione = "LASONIL ANTIDOLORE",
+                descrizione = "10% GEL 50G",
+                principioAttivo = "IBUPROFENE SALE DI LISINA",
+                ditta = "BAYER",
+                forma = "Gel",
+                codiceAtc = "M02AA13",
+                linkBugiardino = null,
+                linkRcp = null
+            )
+            coEvery { aifaRepo.getMedicineByAic("042154017") } returns lasonil
+            val customVm = ScannerViewModel(
+                savedStateHandle = SavedStateHandle(mapOf("listId" to "home", "mode" to Screen.Scanner.MODE_PRODUCT)),
+                barcodeAnalyzerFactory = mockk<BarcodeFrameAnalyzerFactory>(relaxed = true),
+                textOcrAnalyzerFactory = mockk<TextOcrFrameAnalyzerFactory>(relaxed = true),
+                imageBarcodeDecoder = imageBarcodeDecoder,
+                imageTextRecognizer = imageTextRecognizer,
+                barcodeClassifier = PharmaBarcodeClassifier(Gs1DataMatrixParser()),
+                expiryTextParser = ExpiryTextParser(),
+                aifaCatalogRepository = aifaRepo,
+                medicalDeviceRepository = mockk<MedicalDeviceRepository>(relaxed = true),
+                userMedicineRepository = userMedRepo,
+                reminderScheduler = mockk<ReminderScheduler>(relaxed = true),
+                ioDispatcher = Dispatchers.Unconfined
+            )
+
+            // 1. Initial GS1 DataMatrix with expiry 2028-01-22
+            customVm.onBarcodeScanned("]d20108032472037941172801221025G2444\u001D716042154017")
+            advanceUntilIdle()
+            assertEquals(LocalDate.of(2028, 1, 22), customVm.uiState.value.manualExpiryDate)
+
+            // 2. User re-scans expiry via OCR -> reads 09/2029 (2029-09-30)
+            val refDate = LocalDate.of(2026, 12, 27)
+            customVm.startExpiryFollowUpScan()
+            customVm.onTextOcrScanned("SCAD 09/2029", refDate)
+            customVm.onTextOcrScanned("SCAD 09/2029", refDate)
+
+            assertTrue(customVm.uiState.value.showResultDialog)
+            assertEquals(LocalDate.of(2029, 9, 30), customVm.uiState.value.manualExpiryDate)
+
+            // 3. Save must persist the re-scanned expiry (2029-09-30), NOT the old DataMatrix date
+            customVm.saveMedicine()
+            advanceUntilIdle()
+
+            val savedSlot = io.mockk.slot<eu.frigo.farmafacile.domain.model.UserMedicine>()
+            io.mockk.coVerify { userMedRepo.insertOrUpdateMedicine(capture(savedSlot)) }
+            assertEquals(LocalDate.of(2029, 9, 30), savedSlot.captured.expiryDate)
+        }
 }

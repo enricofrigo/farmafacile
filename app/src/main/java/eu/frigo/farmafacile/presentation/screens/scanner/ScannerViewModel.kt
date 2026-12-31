@@ -323,6 +323,7 @@ class ScannerViewModel @Inject constructor(
                     isProcessingPhoto = false,
                     isWaitingForExpiryScan = false,
                     liveExpiryCandidate = null,
+                    scannedBarcodeData = it.scannedBarcodeData?.copy(expirationDate = null),
                     manualExpiryDate = parsed.expiryDate,
                     ocrMatchedExpiryText = parsed.matchedText,
                     showResultDialog = true
@@ -673,7 +674,13 @@ class ScannerViewModel @Inject constructor(
     }
 
     fun onManualExpiryDateChanged(date: LocalDate?) {
-        _uiState.update { it.copy(manualExpiryDate = date) }
+        _uiState.update {
+            it.copy(
+                manualExpiryDate = date,
+                scannedBarcodeData = it.scannedBarcodeData?.copy(expirationDate = date),
+                ocrMatchedExpiryText = if (date == null) null else it.ocrMatchedExpiryText
+            )
+        }
     }
 
     fun onQuantityChanged(qty: Int) {
@@ -818,7 +825,7 @@ class ScannerViewModel @Inject constructor(
                 name = finalName,
                 activeIngredient = activeIngredient,
                 aic = parsed.aic ?: device?.rdmId ?: parsed.manufacturerCode,
-                expiryDate = parsed.expirationDate ?: state.manualExpiryDate,
+                expiryDate = state.manualExpiryDate,
                 lotNumber = parsed.lotNumber,
                 serialNumber = parsed.serialNumber,
                 quantity = state.manualQuantity,

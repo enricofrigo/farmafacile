@@ -518,6 +518,7 @@ fun ScannerScreen(
                     onManualNameChange = { viewModel.onManualNameChanged(it) },
                     onManualAiChange = { viewModel.onManualActiveIngredientChanged(it) },
                     onManualExpiryChange = { viewModel.onManualExpiryDateChanged(it) },
+                    onRescanBarcode = { viewModel.resumeScanning() },
                     onScanExpiryLater = { viewModel.startExpiryFollowUpScan() },
                     onSelectAifaSuggestion = { viewModel.selectAifaSuggestion(it) },
                     onSelectDeviceSuggestion = { viewModel.selectDeviceSuggestion(it) },
@@ -550,6 +551,7 @@ fun ScanResultDialog(
     onManualNameChange: (String) -> Unit,
     onManualAiChange: (String) -> Unit,
     onManualExpiryChange: (LocalDate?) -> Unit,
+    onRescanBarcode: () -> Unit = {},
     onScanExpiryLater: () -> Unit = {},
     onSelectAifaSuggestion: (eu.frigo.farmafacile.domain.model.AifaMedicine) -> Unit,
     onSelectDeviceSuggestion: (eu.frigo.farmafacile.domain.model.MedicalDevice) -> Unit,
@@ -741,6 +743,7 @@ fun ScanResultDialog(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
                 // Extracted Barcode Fields Summary
+                val effectiveExpiry = state.manualExpiryDate ?: parsed?.expirationDate
                 parsed?.manufacturerCode?.let {
                     Text(text = "Cod. Articolo Fabbricante (AI 240): $it", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
@@ -750,7 +753,7 @@ fun ScanResultDialog(
                 parsed?.gtin?.let {
                     Text(text = "GTIN / UDI-DI: $it", style = MaterialTheme.typography.bodySmall)
                 }
-                parsed?.expirationDate?.let {
+                effectiveExpiry?.let {
                     Text(text = "Data di scadenza: $it", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                 }
                 parsed?.lotNumber?.let {
@@ -760,55 +763,64 @@ fun ScanResultDialog(
                     Text(text = "Seriale: $it", style = MaterialTheme.typography.bodySmall)
                 }
 
-                // Quick Month/Year Expiry Picker (100% FOSS) + Follow-up SCAD text OCR / DataMatrix scan
-                if (parsed?.expirationDate == null) {
-                    state.ocrMatchedExpiryText?.let { ocrSnippet ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.scanner_ocr_expiry_badge,
-                                        ocrSnippet,
-                                        state.manualExpiryDate?.toString().orEmpty()
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = stringResource(R.string.scanner_ocr_verify_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
-                    }
+                // Always allow re-scanning the product barcode / DataMatrix if the scan was wrong
+                OutlinedButton(
+                    onClick = onRescanBarcode,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.scanner_rescan_barcode))
+                }
 
-                    OutlinedButton(
-                        onClick = onScanExpiryLater,
+                // Always allow scanning / re-scanning or adjusting the expiry date (even if pre-filled from DataMatrix)
+                state.ocrMatchedExpiryText?.let { ocrSnippet ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            stringResource(
-                                if (state.ocrMatchedExpiryText != null) R.string.scanner_rescan_expiry
-                                else R.string.scanner_scan_expiry_later
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.scanner_ocr_expiry_badge,
+                                    ocrSnippet,
+                                    state.manualExpiryDate?.toString().orEmpty()
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
-                        )
+                            Text(
+                                text = stringResource(R.string.scanner_ocr_verify_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
-                    QuickMonthYearExpiryPicker(
-                        selectedDate = state.manualExpiryDate,
-                        onDateSelected = onManualExpiryChange
+                }
+
+                OutlinedButton(
+                    onClick = onScanExpiryLater,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        stringResource(
+                            if (effectiveExpiry != null) R.string.scanner_rescan_expiry
+                            else R.string.scanner_scan_expiry_later
+                        )
                     )
                 }
+
+                QuickMonthYearExpiryPicker(
+                    selectedDate = effectiveExpiry,
+                    onDateSelected = onManualExpiryChange
+                )
 
                 // Quantity and Notes
                 Row(
@@ -930,8 +942,9 @@ fun QuickMonthYearExpiryPicker(
         }
 
         if (selectedDate != null) {
+            val isEndOfMonth = selectedDate.dayOfMonth == YearMonth.from(selectedDate).lengthOfMonth()
             Text(
-                text = "Selezionata: $selectedDate (fine mese)",
+                text = if (isEndOfMonth) "Selezionata: $selectedDate (fine mese)" else "Selezionata: $selectedDate",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Medium
