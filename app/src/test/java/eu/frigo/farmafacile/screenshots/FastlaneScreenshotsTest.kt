@@ -81,42 +81,28 @@ class FastlaneScreenshotsTest {
         }
     }
 
-    @Test
-    fun captureListsScreen() {
+    private fun listsViewModel(): ListsViewModel {
         val home = MedicineList(id = "home", name = "Casa", description = "Armadietto principale")
         val travel = MedicineList(id = "travel", name = "Viaggio", description = "Kit pronto soccorso")
         val office = MedicineList(id = "office", name = "Studio", description = "Cassetto scrivania")
-
-        val vm = mockk<ListsViewModel>(relaxed = true)
-        every { vm.uiState } returns MutableStateFlow(
-            ListsUiState(
-                isLoading = false,
-                defaultListId = "home",
-                lists = listOf(
-                    ListWithStats(home, totalCount = 12, expiredCount = 1, criticalCount = 2),
-                    ListWithStats(travel, totalCount = 5, expiredCount = 0, criticalCount = 1),
-                    ListWithStats(office, totalCount = 3, expiredCount = 0, criticalCount = 0)
-                ),
-                catalogTotalCount = 148200,
-                devicesTotalCount = 1690400
-            )
-        )
-
-        composeRule.setContent {
-            FarmaFacileTheme(darkTheme = false, dynamicColor = false) {
-                ListsScreen(
-                    viewModel = vm,
-                    onListSelected = {},
-                    onNavigateToDosage = {},
-                    onNavigateToSettings = {}
+        return mockk<ListsViewModel>(relaxed = true).apply {
+            every { uiState } returns MutableStateFlow(
+                ListsUiState(
+                    isLoading = false,
+                    defaultListId = "home",
+                    lists = listOf(
+                        ListWithStats(home, totalCount = 12, expiredCount = 1, criticalCount = 2),
+                        ListWithStats(travel, totalCount = 5, expiredCount = 0, criticalCount = 1),
+                        ListWithStats(office, totalCount = 3, expiredCount = 0, criticalCount = 0)
+                    ),
+                    catalogTotalCount = 148200,
+                    devicesTotalCount = 1690400
                 )
-            }
+            )
         }
-        saveScreenshot("1_lists.png")
     }
 
-    @Test
-    fun captureListDetailScreen() {
+    private fun listDetailViewModel(): ListDetailViewModel {
         val home = MedicineList(id = "home", name = "Casa", description = "Armadietto principale")
         val meds = listOf(
             UserMedicine(
@@ -165,33 +151,20 @@ class FastlaneScreenshotsTest {
             )
         }
 
-        val vm = mockk<ListDetailViewModel>(relaxed = true)
-        every { vm.listId } returns "home"
-        every { vm.uiState } returns MutableStateFlow(
-            ListDetailUiState(
-                list = home,
-                medicines = meds,
-                filteredMedicines = meds,
-                isLoading = false
-            )
-        )
-
-        composeRule.setContent {
-            FarmaFacileTheme(darkTheme = false, dynamicColor = false) {
-                ListDetailScreen(
-                    viewModel = vm,
-                    onNavigateBack = {},
-                    onNavigateToScanner = {},
-                    onNavigateToAddManual = {},
-                    onNavigateToEdit = { _, _ -> }
+        return mockk<ListDetailViewModel>(relaxed = true).apply {
+            every { listId } returns "home"
+            every { uiState } returns MutableStateFlow(
+                ListDetailUiState(
+                    list = home,
+                    medicines = meds,
+                    filteredMedicines = meds,
+                    isLoading = false
                 )
-            }
+            )
         }
-        saveScreenshot("2_list_detail.png")
     }
 
-    @Test
-    fun captureDosageScreen() {
+    private fun dosageViewModel(): DosageViewModel {
         val m1 = UserMedicine(
             id = "m1",
             listId = "home",
@@ -214,56 +187,131 @@ class FastlaneScreenshotsTest {
             dosageSchedule = DosageSchedule(times = listOf("14:00"), instructions = "2 gocce per occhio")
         )
 
-        val vm = mockk<DosageViewModel>(relaxed = true)
-        every { vm.uiState } returns MutableStateFlow(
-            DosageUiState(
-                currentDate = today,
-                scheduledDoses = listOf(
-                    ScheduledDoseItem(m1, "08:00", "${today}T08:00", DoseStatus.TAKEN, actionTime = System.currentTimeMillis()),
-                    ScheduledDoseItem(m2, "09:00", "${today}T09:00", DoseStatus.TAKEN, actionTime = System.currentTimeMillis()),
-                    ScheduledDoseItem(m3, "14:00", "${today}T14:00", DoseStatus.PENDING),
-                    ScheduledDoseItem(m1, "20:00", "${today}T20:00", DoseStatus.PENDING)
-                ),
-                takenCount = 2,
-                totalCount = 4,
-                isLoading = false
+        return mockk<DosageViewModel>(relaxed = true).apply {
+            every { uiState } returns MutableStateFlow(
+                DosageUiState(
+                    currentDate = today,
+                    scheduledDoses = listOf(
+                        ScheduledDoseItem(m1, "08:00", "${today}T08:00", DoseStatus.TAKEN, actionTime = System.currentTimeMillis()),
+                        ScheduledDoseItem(m2, "09:00", "${today}T09:00", DoseStatus.TAKEN, actionTime = System.currentTimeMillis()),
+                        ScheduledDoseItem(m3, "14:00", "${today}T14:00", DoseStatus.PENDING),
+                        ScheduledDoseItem(m1, "20:00", "${today}T20:00", DoseStatus.PENDING)
+                    ),
+                    takenCount = 2,
+                    totalCount = 4,
+                    isLoading = false
+                )
             )
-        )
-
-        composeRule.setContent {
-            FarmaFacileTheme(darkTheme = false, dynamicColor = false) {
-                DosageScreen(viewModel = vm, onNavigateBack = {})
-            }
         }
-        saveScreenshot("3_dosage.png")
+    }
+
+    private fun settingsViewModel(darkTheme: Boolean): SettingsViewModel {
+        val syncTs = Instant.parse("2026-12-28T09:30:00Z").toEpochMilli()
+        return mockk<SettingsViewModel>(relaxed = true).apply {
+            every { uiState } returns MutableStateFlow(
+                SettingsUiState(
+                    lastUpdatedTimestamp = syncTs,
+                    aifaCatalogVersion = "2026.12",
+                    totalCatalogCount = 148200,
+                    devicesLastUpdatedTimestamp = syncTs,
+                    devicesCatalogVersion = "2026.12",
+                    totalDevicesCount = 1690400,
+                    isCatalogAutoSyncEnabled = false,
+                    themeMode = if (darkTheme) ThemeMode.DARK else ThemeMode.LIGHT,
+                    dynamicColorEnabled = false,
+                    expiryReminderDays = 30,
+                    paoRecalculationEnabled = true,
+                    defaultPaoDays = 30
+                )
+            )
+        }
     }
 
     @Test
-    fun captureSettingsScreen() {
-        val syncTs = Instant.parse("2026-12-28T09:30:00Z").toEpochMilli()
-        val vm = mockk<SettingsViewModel>(relaxed = true)
-        every { vm.uiState } returns MutableStateFlow(
-            SettingsUiState(
-                lastUpdatedTimestamp = syncTs,
-                aifaCatalogVersion = "2026.12",
-                totalCatalogCount = 148200,
-                devicesLastUpdatedTimestamp = syncTs,
-                devicesCatalogVersion = "2026.12",
-                totalDevicesCount = 1690400,
-                isCatalogAutoSyncEnabled = false,
-                themeMode = ThemeMode.LIGHT,
-                dynamicColorEnabled = false,
-                expiryReminderDays = 30,
-                paoRecalculationEnabled = true,
-                defaultPaoDays = 30
-            )
-        )
-
+    fun captureListsLight() {
+        val vm = listsViewModel()
         composeRule.setContent {
             FarmaFacileTheme(darkTheme = false, dynamicColor = false) {
-                SettingsScreen(viewModel = vm, onNavigateBack = {})
+                ListsScreen(vm, {}, {}, {})
             }
         }
-        saveScreenshot("4_settings.png")
+        saveScreenshot("1_lists_light.png")
+    }
+
+    @Test
+    fun captureListDetailLight() {
+        val vm = listDetailViewModel()
+        composeRule.setContent {
+            FarmaFacileTheme(darkTheme = false, dynamicColor = false) {
+                ListDetailScreen(vm, {}, {}, {}, { _, _ -> })
+            }
+        }
+        saveScreenshot("2_list_detail_light.png")
+    }
+
+    @Test
+    fun captureDosageLight() {
+        val vm = dosageViewModel()
+        composeRule.setContent {
+            FarmaFacileTheme(darkTheme = false, dynamicColor = false) {
+                DosageScreen(vm, {})
+            }
+        }
+        saveScreenshot("3_dosage_light.png")
+    }
+
+    @Test
+    fun captureSettingsLight() {
+        val vm = settingsViewModel(darkTheme = false)
+        composeRule.setContent {
+            FarmaFacileTheme(darkTheme = false, dynamicColor = false) {
+                SettingsScreen(vm, {})
+            }
+        }
+        saveScreenshot("4_settings_light.png")
+    }
+
+    @Test
+    fun captureListsDark() {
+        val vm = listsViewModel()
+        composeRule.setContent {
+            FarmaFacileTheme(darkTheme = true, dynamicColor = false) {
+                ListsScreen(vm, {}, {}, {})
+            }
+        }
+        saveScreenshot("5_lists_dark.png")
+    }
+
+    @Test
+    fun captureListDetailDark() {
+        val vm = listDetailViewModel()
+        composeRule.setContent {
+            FarmaFacileTheme(darkTheme = true, dynamicColor = false) {
+                ListDetailScreen(vm, {}, {}, {}, { _, _ -> })
+            }
+        }
+        saveScreenshot("6_list_detail_dark.png")
+    }
+
+    @Test
+    fun captureDosageDark() {
+        val vm = dosageViewModel()
+        composeRule.setContent {
+            FarmaFacileTheme(darkTheme = true, dynamicColor = false) {
+                DosageScreen(vm, {})
+            }
+        }
+        saveScreenshot("7_dosage_dark.png")
+    }
+
+    @Test
+    fun captureSettingsDark() {
+        val vm = settingsViewModel(darkTheme = true)
+        composeRule.setContent {
+            FarmaFacileTheme(darkTheme = true, dynamicColor = false) {
+                SettingsScreen(vm, {})
+            }
+        }
+        saveScreenshot("8_settings_dark.png")
     }
 }

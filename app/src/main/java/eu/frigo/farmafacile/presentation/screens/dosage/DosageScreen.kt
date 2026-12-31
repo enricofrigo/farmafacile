@@ -21,8 +21,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.frigo.farmafacile.domain.model.DoseStatus
-import eu.frigo.farmafacile.presentation.theme.ExpiryGoodGreen
-import eu.frigo.farmafacile.presentation.theme.ExpiryGoodGreenContainer
+import eu.frigo.farmafacile.presentation.theme.FarmaFacileThemeTokens
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -134,11 +133,12 @@ fun DoseCard(
     onTake: () -> Unit,
     onSkip: () -> Unit
 ) {
+    val extendedColors = FarmaFacileThemeTokens.extendedColors
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = when (item.status) {
-                DoseStatus.TAKEN -> ExpiryGoodGreenContainer.copy(alpha = 0.5f)
+                DoseStatus.TAKEN -> extendedColors.goodContainer.copy(alpha = 0.6f)
                 DoseStatus.SKIPPED -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                 DoseStatus.PENDING -> MaterialTheme.colorScheme.surface
             }
@@ -194,9 +194,9 @@ fun DoseCard(
             when (item.status) {
                 DoseStatus.TAKEN -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = "Assunto", tint = ExpiryGoodGreen)
+                        Icon(Icons.Default.CheckCircle, contentDescription = "Assunto", tint = extendedColors.goodText)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Assunto", color = ExpiryGoodGreen, fontWeight = FontWeight.Bold)
+                        Text("Assunto", color = extendedColors.goodText, fontWeight = FontWeight.Bold)
                     }
                 }
                 DoseStatus.SKIPPED -> {
