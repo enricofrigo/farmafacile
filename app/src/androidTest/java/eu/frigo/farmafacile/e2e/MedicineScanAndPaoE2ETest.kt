@@ -115,7 +115,7 @@ class MedicineScanAndPaoE2ETest {
     }
 
     @Test
-    fun code32ScanToPaoAndGs1DuplicateSerialFlow() = runBlocking {
+    fun code32ScanToPaoAndGs1DuplicateSerialFlow(): Unit = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val client = okhttp3.OkHttpClient()
         val snapshotRemote = CatalogSnapshotRemoteDataSource(ctx, client, ResilientFileDownloader(client), Gson())

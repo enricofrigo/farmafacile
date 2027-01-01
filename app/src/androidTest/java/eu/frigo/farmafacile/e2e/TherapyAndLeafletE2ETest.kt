@@ -129,7 +129,7 @@ class TherapyAndLeafletE2ETest {
     }
 
     @Test
-    fun offlinePdfLeafletAndEveryNHoursDynamicTherapyEndToEnd() = runBlocking {
+    fun offlinePdfLeafletAndEveryNHoursDynamicTherapyEndToEnd(): Unit = runBlocking {
         // 1. Attach valid offline PDF leaflet
         val leafletsDir = File(context.filesDir, LocalLeafletStorage.LEAFLETS_DIR_NAME)
         val storedPdfName = LocalLeafletStorage.importPdfToDir(
